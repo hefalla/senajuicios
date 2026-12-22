@@ -2200,15 +2200,16 @@ def generar_informe_gestion(
         ok(f"Informe de adelantados generado en {time.time() - _t0:.1f} s: {nombre_arch}")
         return ruta_pdf
 
-    # ── 5. Solo resultados No Aprobados ───────────────────────────────────────
+    # ── 5. Solo resultados No Aprobados (únicamente aprendices activos) ───────
     if alcance == "no_aprobados":
         titulo("Generando informe de resultados No Aprobados")
-        items = list(datos.get("no_aprobados_global") or [])
-        if solo_activos:
-            items = [x for x in items if x.get("estado") in ("EN FORMACION", "CONDICIONADO")]
+        items = [
+            x for x in (datos.get("no_aprobados_global") or [])
+            if x.get("estado") in ("EN FORMACION", "CONDICIONADO")
+        ]
 
         if not items:
-            err("No se registran resultados No Aprobados con los filtros seleccionados.")
+            err("No se registran resultados No Aprobados en aprendices activos de esta ficha.")
             return None
 
         ok(f"{len(items)} resultado(s) No Aprobado(s) encontrado(s)")
@@ -2270,12 +2271,11 @@ def generar_informe_gestion(
             title=f"No Aprobados Ficha {numero_ficha}",
         )
         story = []
-        filtro_txt = "Solo aprendices activos" if solo_activos else "Todos los estados de matrícula"
         _encabezado_pdf_gestion(
             story,
             "Informe de Resultados No Aprobados",
             ficha_meta,
-            f"Comité de evaluación / Plan de mejoramiento · {filtro_txt} ({len(items)} resultado(s) en {len(por_ap)} aprendiz(ces))",
+            f"Comité de evaluación / Plan de mejoramiento · Solo aprendices activos ({len(items)} resultado(s) en {len(por_ap)} aprendiz(ces))",
             estilos,
         )
         for idx, ((doc_a, nom_a, est_a), regs) in enumerate(por_ap.items()):
