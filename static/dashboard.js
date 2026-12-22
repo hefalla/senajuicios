@@ -1,690 +1,1227 @@
-/* ── Estado global ─────────────────────────────────────────────── */
-let currentTaskId = null;
-let currentEventSource = null;
-let currentPasos = [];
-let ocupado = false;
+/* ══════════════════════════════════════════════════════════════════
+   Revisión de Juicios Evaluativos — SENA
+   Frontend conectado a Flask APIs + SSE + Nivelación al 70 %
+   ══════════════════════════════════════════════════════════════════ */
 
-/* ── Tabs ──────────────────────────────────────────────────────── */
-function switchTab(idx) {
-  document.querySelectorAll('.tab-btn').forEach((b, i) =>
-    b.classList.toggle('active', i === idx));
-  document.querySelectorAll('.tab-content').forEach((t, i) =>
-    t.classList.toggle('active', i === idx));
-  const panelRight = document.querySelector('.panel-right');
-  if (panelRight) panelRight.style.display = idx === 1 ? 'none' : '';
-  if (idx !== 1) {
-    document.getElementById('dashboardPanel').style.display = 'none';
+const SVG = {
+  chevDown: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>',
+  chevUp: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>',
+  clock: '<svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+  check: '<svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  warn: '<svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+  alert: '<svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+  trendUp: '<svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>',
+  copy: '<svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  arrowRight: '<svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>',
+  circle: '<svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>',
+  x: '<svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+  download: '<svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'
+};
+
+const ACTIVOS_ESTADOS = ['EN FORMACION', 'CONDICIONADO'];
+const ESTADO_LABELS = {
+  'EN FORMACION': 'En formación',
+  'CONDICIONADO': 'Condicionado',
+  'APLAZADO': 'Aplazado',
+  'TRASLADADO': 'Trasladado',
+  'RETIRO VOLUNTARIO': 'Retiro vol.',
+  'CANCELADO': 'Cancelado'
+};
+
+/* ── Estado global de la interfaz ──────────────────────────────── */
+let state = {
+  step: 'descargar',
+  subView: 'resumen',
+  serverFichas: [],
+  selectedSrvFichaId: '',
+  dlFichaOpen: false,
+  srvFichaOpen: false,
+  compDropdownOpen: false,
+
+  // Datos cargados de la ficha activa
+  fichaActiva: '',
+  dbData: null,
+  consultaData: null,
+  rapModo: 'activos',
+  apFilter: 'activos',
+  compFilter: 'todas',
+  selectedCompIdx: 0,
+  selectedRapIdx: 0,
+
+  // SSE / tareas en curso
+  ocupado: false,
+  currentTaskId: null,
+  currentEventSource: null,
+  activeTaskKind: null, // 'descargar' | 'consultar'
+  activeTaskFicha: ''
+};
+
+/* ── Utilidades ────────────────────────────────────────────────── */
+function esc(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(window.__toastTimer);
+  window.__toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+}
+
+function copyText(text, msg) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(
+      () => showToast(msg || 'Copiado al portapapeles'),
+      () => _fallbackCopy(text, msg)
+    );
+  } else {
+    _fallbackCopy(text, msg);
   }
 }
 
-/* ── Log ───────────────────────────────────────────────────────── */
+function _fallbackCopy(text, msg) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); showToast(msg || 'Copiado al portapapeles'); }
+  catch { showToast('No se pudo copiar automáticamente.'); }
+  document.body.removeChild(ta);
+}
+
+function estadoLabel(est) {
+  return ESTADO_LABELS[est] || est;
+}
+
+/* ── Navegación de 3 Pasos y 4 Sub-vistas ──────────────────────── */
+function setStep(step) {
+  state.step = step;
+  ['descargar', 'analizar', 'informe'].forEach(s => {
+    document.getElementById('view-' + s).classList.toggle('hidden', s !== step);
+    document.getElementById('step-' + s).classList.toggle('active', s === step);
+  });
+}
+
+function setSubView(sv) {
+  state.subView = sv;
+  ['resumen', 'aprendices', 'raps', 'actividad'].forEach(k => {
+    document.getElementById('sv-' + k).classList.toggle('hidden', k !== sv);
+    document.getElementById('sv-btn-' + k).classList.toggle('active', k === sv);
+  });
+}
+
+function filterAprendicesTo(filterKey) {
+  state.apFilter = filterKey;
+  setSubView('aprendices');
+  renderAprendices();
+}
+
+/* ── Paso 1: Listado de fichas del servidor y desplegables ─────── */
+async function cargarFichasServidor() {
+  try {
+    const r = await fetch('/api/fichas');
+    if (!r.ok) return;
+    const d = await r.json();
+    state.serverFichas = d.fichas || [];
+    if (state.serverFichas.length > 0 && !state.selectedSrvFichaId) {
+      state.selectedSrvFichaId = state.serverFichas[0].ficha;
+    }
+    renderStep1Dropdowns();
+  } catch {
+    renderStep1Dropdowns();
+  }
+}
+
+function openDlFichaDropdown() {
+  state.dlFichaOpen = true;
+  state.srvFichaOpen = false;
+  renderStep1Dropdowns();
+}
+
+function toggleDlFichaDropdown(e) {
+  if (e) e.stopPropagation();
+  state.dlFichaOpen = !state.dlFichaOpen;
+  state.srvFichaOpen = false;
+  renderStep1Dropdowns();
+}
+
+function filterDlFichaDropdown() {
+  state.dlFichaOpen = true;
+  renderStep1Dropdowns();
+}
+
+function pickDlFicha(id) {
+  document.getElementById('d_ficha').value = id;
+  state.dlFichaOpen = false;
+  renderStep1Dropdowns();
+}
+
+function toggleServerFichaDropdown(e) {
+  if (e) e.stopPropagation();
+  state.srvFichaOpen = !state.srvFichaOpen;
+  state.dlFichaOpen = false;
+  renderStep1Dropdowns();
+}
+
+function pickServerFicha(id) {
+  state.selectedSrvFichaId = id;
+  state.srvFichaOpen = false;
+  renderStep1Dropdowns();
+}
+
+function renderStep1Dropdowns() {
+  const dlMenu = document.getElementById('dl-ficha-menu');
+  const dlArrow = document.getElementById('dl-ficha-arrow');
+  const q = (document.getElementById('d_ficha')?.value || '').toLowerCase().trim();
+
+  if (dlMenu && dlArrow) {
+    dlArrow.innerHTML = state.dlFichaOpen ? SVG.chevUp : SVG.chevDown;
+    dlMenu.classList.toggle('hidden', !state.dlFichaOpen);
+
+    if (state.serverFichas.length === 0) {
+      dlMenu.innerHTML = `<div class="dd-item"><span class="muted">No hay fichas previas en el servidor. Digite el número de ficha para descargarla.</span></div>`;
+    } else {
+      const matches = state.serverFichas.filter(f =>
+        !q || q === f.ficha.toLowerCase() || f.ficha.includes(q) || (f.denominacion || '').toLowerCase().includes(q)
+      );
+      const list = matches.length > 0 ? matches : state.serverFichas;
+      dlMenu.innerHTML = list.map(f => `
+        <button type="button" class="dd-item ${q === f.ficha ? 'selected' : ''}" onclick="pickDlFicha('${esc(f.ficha)}')">
+          <div class="dd-row">
+            <strong class="font-mono">${esc(f.ficha)}</strong>
+            <span class="muted">Seleccionar</span>
+          </div>
+          <div class="muted">${esc(f.denominacion)}</div>
+        </button>
+      `).join('');
+    }
+  }
+
+  const srvSel = document.getElementById('srv-ficha-selected');
+  const srvMenu = document.getElementById('srv-ficha-menu');
+  const srvArrow = document.getElementById('srv-ficha-arrow');
+  const btnConsultarSrv = document.getElementById('btn_dashboard');
+
+  if (srvSel && srvMenu && srvArrow) {
+    srvArrow.innerHTML = state.srvFichaOpen ? SVG.chevUp : SVG.chevDown;
+
+    if (state.serverFichas.length === 0) {
+      srvSel.innerHTML = `<span class="muted">Aún no hay reportes guardados en el servidor.</span>`;
+      srvMenu.innerHTML = `<div class="dd-item"><span class="muted">Descargue una ficha desde SofiaPlus o cargue un archivo Excel.</span></div>`;
+      if (btnConsultarSrv) btnConsultarSrv.disabled = true;
+    } else {
+      if (btnConsultarSrv) btnConsultarSrv.disabled = false;
+      const cur = state.serverFichas.find(f => f.ficha === state.selectedSrvFichaId) || state.serverFichas[0];
+      state.selectedSrvFichaId = cur.ficha;
+
+      srvSel.innerHTML = `
+        <div style="font-weight:700;font-size:0.83rem;word-break:break-word;">Ficha ${esc(cur.ficha)} · ${esc(cur.denominacion)}</div>
+        <div class="text-warn" style="font-size:0.76rem;font-weight:600;margin-top:3px;display:inline-flex;align-items:center;gap:5px;">
+          ${SVG.clock}<span>Descargado: ${esc(cur.fecha_hora_descarga)}</span>
+        </div>
+      `;
+
+      srvMenu.innerHTML = state.serverFichas.map(f => {
+        const active = f.ficha === cur.ficha;
+        return `
+          <button type="button" class="dd-item ${active ? 'selected' : ''}" onclick="pickServerFicha('${esc(f.ficha)}')">
+            <div class="dd-row">
+              <strong style="word-break:break-word;">Ficha <span class="font-mono">${esc(f.ficha)}</span> · ${esc(f.denominacion)}</strong>
+              ${active ? `<span class="text-ok">${SVG.check}</span>` : ''}
+            </div>
+            <div class="muted" style="display:inline-flex;align-items:center;gap:5px;">
+              ${SVG.clock}<span>Fecha y hora de descarga: <strong style="color:var(--texto)">${esc(f.fecha_hora_descarga)}</strong></span>
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+    srvMenu.classList.toggle('hidden', !state.srvFichaOpen);
+  }
+}
+
+/* ── Carga de Dashboard y Subida manual de Excel ───────────────── */
+async function consultarFichaServidor() {
+  const ficha = state.selectedSrvFichaId;
+  if (!ficha) {
+    showToast('Seleccione una ficha guardada en el servidor.');
+    return;
+  }
+  await cargarDashboardPorFicha(ficha);
+}
+
+async function cargarDashboardPorFicha(ficha) {
+  const btn = document.getElementById('btn_dashboard');
+  if (btn) btn.disabled = true;
+
+  try {
+    const r = await fetch(`/api/dashboard/${encodeURIComponent(ficha)}`);
+    const d = await r.json();
+    if (!r.ok) {
+      showToast(d.error || 'No se pudo cargar el reporte de la ficha.');
+      return;
+    }
+
+    state.fichaActiva = ficha;
+    state.dbData = d;
+    state.apFilter = 'activos';
+    state.compFilter = 'todas';
+    state.selectedCompIdx = 0;
+    state.selectedRapIdx = 0;
+
+    // Sincronizar número de ficha en Paso 3 (Informes)
+    const cFicha = document.getElementById('c_ficha');
+    if (cFicha) cFicha.value = ficha;
+
+    renderDashboard();
+    await cargarConsultaRA(ficha);
+
+    document.getElementById('analizar-empty').classList.add('hidden');
+    document.getElementById('analizar-content').classList.remove('hidden');
+    setStep('analizar');
+    setSubView('resumen');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } catch (err) {
+    showToast('Error de conexión: ' + err.message);
+  } finally {
+    if (btn && state.serverFichas.length > 0) btn.disabled = false;
+  }
+}
+
+function seleccionarYSubirArchivo() {
+  document.getElementById('db_archivo').click();
+}
+
+async function subirYcargarDashboard() {
+  const input = document.getElementById('db_archivo');
+  const archivo = input.files[0];
+  const estado = document.getElementById('db_upload_status');
+  if (!archivo) return;
+
+  // Detectar número de ficha automáticamente desde el nombre del archivo o desde el campo d_ficha
+  const matchNombre = archivo.name.match(/(\d{5,9})/);
+  let ficha = (matchNombre ? matchNombre[1] : '') || document.getElementById('d_ficha').value.trim() || state.selectedSrvFichaId;
+  if (!ficha) {
+    ficha = (window.prompt('Digite el número de ficha correspondiente a este archivo Excel:') || '').trim();
+  }
+  if (!ficha) {
+    input.value = '';
+    return;
+  }
+
+  const btn = document.getElementById('btn_dashboard_subir');
+  btn.disabled = true;
+  if (estado) estado.textContent = 'Subiendo ' + archivo.name + '...';
+
+  try {
+    const fd = new FormData();
+    fd.append('numero_ficha', ficha);
+    fd.append('archivo', archivo);
+
+    const r = await fetch('/api/dashboard/subir', { method: 'POST', body: fd });
+    const d = await r.json();
+    if (!r.ok) {
+      showToast(d.error || 'Error al subir el archivo Excel.');
+      if (estado) estado.textContent = '';
+      return;
+    }
+
+    if (estado) estado.textContent = 'Archivo cargado: ' + archivo.name;
+    await cargarFichasServidor();
+    state.selectedSrvFichaId = d.ficha || ficha;
+    renderStep1Dropdowns();
+    await cargarDashboardPorFicha(d.ficha || ficha);
+    showToast('Archivo procesado correctamente.');
+  } catch (err) {
+    showToast('Error de red al subir: ' + err.message);
+    if (estado) estado.textContent = '';
+  } finally {
+    btn.disabled = false;
+    input.value = '';
+  }
+}
+
+/* ── Renderizado del Dashboard (Paso 2) ────────────────────────── */
+function renderDashboard() {
+  const d = state.dbData;
+  if (!d) return;
+  const m = d.ficha_meta || {};
+  const gr = d.grupo_resumen || {
+    umbral_pct: 70,
+    linea_base_raps: 0,
+    total_raps_programa: 0,
+    activos_atrasados: 0,
+    activos_al_dia: 0,
+    activos_adelantados: 0
+  };
+
+  document.getElementById('an-ficha-title').textContent =
+    `Ficha ${m.ficha || state.fichaActiva} · ${m.denominacion || 'Programa SENA'}`;
+
+  const corteTxt = m.fecha_descarga && m.fecha_descarga !== '—'
+    ? `${m.fecha_descarga} · ${m.hora_descarga}`
+    : `${m.fecha_reporte || '—'}${m.hora_descarga && m.hora_descarga !== '—' ? ' · ' + m.hora_descarga : ''}`;
+  document.getElementById('an-ficha-meta').textContent =
+    `Descarga: ${corteTxt} · ${d.aprendices_activos} aprendices activos (de ${d.total_aprendices})`;
+
+  // Ritmo del grupo (70 %)
+  const totalProg = Math.max(gr.total_raps_programa || 0, 1);
+  const pctGrupo = Math.round((gr.linea_base_raps / totalProg) * 100);
+  document.getElementById('res-pace-title').textContent =
+    `La mayoría registra ${gr.linea_base_raps} de ${gr.total_raps_programa} resultados evaluados (${pctGrupo} %)`;
+  document.getElementById('res-pace-bar').style.width = `${pctGrupo}%`;
+  document.getElementById('res-umbral-lbl').textContent = `${gr.umbral_pct} %`;
+
+  // Tarjeta 1: Por nivelar
+  document.getElementById('res-atrasados-val').textContent =
+    `${gr.activos_atrasados} ${gr.activos_atrasados === 1 ? 'aprendiz' : 'aprendices'} debajo del grupo`;
+  document.getElementById('res-atrasados-desc').textContent =
+    gr.activos_atrasados > 0
+      ? `Tienen resultados pendientes que al menos el ${gr.umbral_pct} % del grupo activo ya cursó.`
+      : 'Todos los aprendices activos están al día con los resultados del grupo.';
+
+  // Tarjeta 2: No aprobados
+  const nNoAprob = d.ra_no_aprobados || 0;
+  document.getElementById('res-noaprob-val').textContent =
+    `${nNoAprob} resultado${nNoAprob === 1 ? '' : 's'} No Aprobado${nNoAprob === 1 ? '' : 's'}`;
+  const naGlobal = d.no_aprobados_global || [];
+  if (naGlobal.length > 0) {
+    const nombresUnicos = [...new Set(naGlobal.map(x => x.nombre))].slice(0, 3).join(', ');
+    document.getElementById('res-noaprob-desc').textContent = nombresUnicos + (naGlobal.length > 3 ? '...' : '.');
+  } else {
+    document.getElementById('res-noaprob-desc').textContent = 'No se registran juicios No Aprobados en la ficha.';
+  }
+
+  // Tarjeta 3: Adelantados
+  document.getElementById('res-adelantados-val').textContent =
+    `${gr.activos_adelantados} ${gr.activos_adelantados === 1 ? 'aprendiz' : 'aprendices'} sobre el grupo`;
+
+  // Tarjeta 4: Estado de matrícula (Dona SVG pura)
+  const circ = 213.6;
+  const ratioAct = d.total_aprendices > 0 ? (d.aprendices_activos / d.total_aprendices) : 0;
+  document.getElementById('res-donut-arc').setAttribute('stroke-dasharray', `${(ratioAct * circ).toFixed(1)} ${circ}`);
+  document.getElementById('res-donut-text').textContent = `${d.aprendices_activos}/${d.total_aprendices}`;
+
+  const inactivosTotal = Math.max(0, d.total_aprendices - d.aprendices_activos);
+  const detalleInact = Object.entries(d.estados || {})
+    .filter(([k]) => !ACTIVOS_ESTADOS.includes(k))
+    .map(([k, v]) => `${v} ${estadoLabel(k).toLowerCase()}`)
+    .join(', ');
+  document.getElementById('res-matricula-desc').innerHTML =
+    `<strong>${d.aprendices_activos} en formación</strong> · ${inactivosTotal} inactivo${inactivosTotal === 1 ? '' : 's'}${detalleInact ? ' (' + esc(detalleInact) + ')' : ''}`;
+
+  // Actualizar subtítulo en Paso 3
+  const infSub = document.getElementById('inf-quick-sub');
+  if (infSub) {
+    infSub.textContent = `Ficha activa: ${m.ficha || state.fichaActiva} (${gr.activos_atrasados} por nivelar · ${nNoAprob} No aprobados).`;
+  }
+
+  renderAprendices();
+  renderActividad();
+}
+
+/* ── Sub-vista 2B: Aprendices ──────────────────────────────────── */
+function getMiss(a) { return (a.faltantes_grupo || []).length; }
+function getAhead(a) { return (a.adelantados_grupo || []).length; }
+
+function humanBadges(a) {
+  if (!ACTIVOS_ESTADOS.includes(a.estado)) {
+    return `<span class="pill pill-muted">${esc(estadoLabel(a.estado))}</span>`;
+  }
+  const miss = getMiss(a);
+  const ahead = getAhead(a);
+  const list = [];
+  if (a.estado === 'CONDICIONADO') {
+    list.push(`<span class="pill pill-warn">Condicionado</span>`);
+  }
+  if (miss > 0) {
+    list.push(`<span class="pill pill-warn">${SVG.warn}<span>Le falta${miss > 1 ? 'n' : ''} ${miss} del grupo</span></span>`);
+  }
+  if (ahead > 0) {
+    list.push(`<span class="pill pill-info">${SVG.trendUp}<span>+${ahead} adelantado${ahead > 1 ? 's' : ''}</span></span>`);
+  }
+  if (a.no_aprobados > 0) {
+    list.push(`<span class="pill pill-err">${SVG.alert}<span>${a.no_aprobados} No aprob.</span></span>`);
+  }
+  if (list.length === 0) {
+    list.push(`<span class="pill pill-ok">${SVG.check}<span>Al día con el grupo</span></span>`);
+  }
+  return list.join('');
+}
+
+function renderAprendices() {
+  const d = state.dbData;
+  if (!d) return;
+  const all = d.aprendices || [];
+
+  const nActivos = all.filter(a => ACTIVOS_ESTADOS.includes(a.estado)).length;
+  const nAtrasados = all.filter(a => ACTIVOS_ESTADOS.includes(a.estado) && getMiss(a) > 0).length;
+  const nNoAprob = all.filter(a => a.no_aprobados > 0).length;
+  const nAdel = all.filter(a => ACTIVOS_ESTADOS.includes(a.estado) && getAhead(a) > 0).length;
+  const nAlDia = all.filter(a => ACTIVOS_ESTADOS.includes(a.estado) && getMiss(a) === 0 && getAhead(a) === 0 && a.no_aprobados === 0).length;
+  const nInact = all.length - nActivos;
+
+  const chips = [
+    { k: 'activos', l: `Activos (${nActivos})` },
+    { k: 'atrasados', l: `Por nivelar (${nAtrasados})` },
+    { k: 'no_aprob', l: `No aprobados (${nNoAprob})` },
+    { k: 'adelantados', l: `Adelantados (${nAdel})` },
+    { k: 'al_dia', l: `Al día (${nAlDia})` },
+    { k: 'inactivos', l: `Inactivos (${nInact})` }
+  ];
+
+  document.getElementById('ap-chips').innerHTML = chips.map(c =>
+    `<button type="button" class="chip-btn ${state.apFilter === c.k ? 'active' : ''}" onclick="state.apFilter='${c.k}'; renderAprendices()">${esc(c.l)}</button>`
+  ).join('');
+
+  const q = (document.getElementById('ap-search')?.value || '').toLowerCase().trim();
+  const sort = document.getElementById('ap-sort')?.value || 'prioridad';
+
+  let rows = all.filter(a => {
+    const act = ACTIVOS_ESTADOS.includes(a.estado);
+    if (state.apFilter === 'activos' && !act) return false;
+    if (state.apFilter === 'atrasados' && (!act || getMiss(a) === 0)) return false;
+    if (state.apFilter === 'no_aprob' && a.no_aprobados === 0) return false;
+    if (state.apFilter === 'adelantados' && (!act || getAhead(a) === 0)) return false;
+    if (state.apFilter === 'al_dia' && (!act || getMiss(a) > 0 || getAhead(a) > 0 || a.no_aprobados > 0)) return false;
+    if (state.apFilter === 'inactivos' && act) return false;
+    if (q && !a.nombre.toLowerCase().includes(q) && !(a.doc || '').toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  rows.sort((a, b) => {
+    if (sort === 'adelantados') return getAhead(b) - getAhead(a) || (b.evaluados - a.evaluados);
+    if (sort === 'menor') return (a.aprobados / Math.max(a.total_ra, 1)) - (b.aprobados / Math.max(b.total_ra, 1));
+    if (sort === 'nombre') return a.nombre.localeCompare(b.nombre);
+    const sc = x => (getMiss(x) > 0 ? 100 + getMiss(x) : 0) + (x.no_aprobados * 50) + (getAhead(x) > 0 ? 10 : 0);
+    return sc(b) - sc(a);
+  });
+
+  const out = document.getElementById('ap-list');
+  if (rows.length === 0) {
+    out.innerHTML = `<div class="card empty-card"><p class="muted">No se encontraron aprendices para este criterio.</p></div>`;
+    return;
+  }
+
+  const gr = d.grupo_resumen || { linea_base_raps: 0, total_raps_programa: 1 };
+  const basePct = Math.min(100, Math.round((gr.linea_base_raps / Math.max(gr.total_raps_programa, 1)) * 100));
+
+  const tableHtml = `
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Aprendiz</th>
+            <th>Situación frente al grupo (base: ${gr.linea_base_raps} resultados)</th>
+            <th>Avance</th>
+            <th style="text-align:right;">Consulta</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map(a => {
+            const pct = Math.round((a.aprobados / Math.max(a.total_ra, 1)) * 100);
+            const miss = getMiss(a);
+            const ahead = getAhead(a);
+            let cta = 'Detalle';
+            if (miss > 0 && ahead > 0) cta = `Ver -${miss} / +${ahead}`;
+            else if (miss > 0) cta = `Ver ${miss} faltante${miss > 1 ? 's' : ''}`;
+            else if (ahead > 0) cta = `Ver +${ahead} extra${ahead > 1 ? 's' : ''}`;
+            return `
+              <tr class="clickable" onclick="openAprendizModal('${esc(a.doc)}')">
+                <td>
+                  <div class="ap-name">${esc(a.nombre)}</div>
+                  <div class="ap-doc">Doc. ${esc(a.doc)}</div>
+                </td>
+                <td><div class="badges-wrap">${humanBadges(a)}</div></td>
+                <td>
+                  <div class="mini-bar-row">
+                    <div class="mini-bar-track">
+                      <div class="mini-bar-fill" style="width:${pct}%;background:${miss > 0 ? 'var(--alerta)' : 'var(--exito)'};"></div>
+                      <div class="mini-bar-mark" style="left:${basePct}%;" title="Línea base del grupo (${basePct}%)"></div>
+                    </div>
+                    <span class="font-mono" style="font-weight:600;white-space:nowrap;">${a.aprobados}/${a.total_ra} (${pct}%)</span>
+                  </div>
+                </td>
+                <td style="text-align:right;">
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); openAprendizModal('${esc(a.doc)}')">
+                    <span>${cta}</span>${SVG.arrowRight}
+                  </button>
+                </td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  const cardsHtml = `
+    <div class="ap-cards-mobile">
+      ${rows.map(a => {
+        const pct = Math.round((a.aprobados / Math.max(a.total_ra, 1)) * 100);
+        const miss = getMiss(a);
+        const ahead = getAhead(a);
+        let cta = 'Ver detalle';
+        if (miss > 0 && ahead > 0) cta = `Ver ${miss} faltante y +${ahead} extra`;
+        else if (miss > 0) cta = `Ver faltantes (${miss})`;
+        else if (ahead > 0) cta = `Ver adelantados (+${ahead})`;
+        return `
+          <button type="button" class="ap-card" onclick="openAprendizModal('${esc(a.doc)}')">
+            <div class="ap-card-top">
+              <div style="min-width:0;">
+                <div class="ap-name">${esc(a.nombre)}</div>
+                <div class="ap-doc">Doc. ${esc(a.doc)}</div>
+              </div>
+              <span class="font-mono" style="font-weight:700;flex-shrink:0;">${a.aprobados}/${a.total_ra}</span>
+            </div>
+            <div class="badges-wrap">${humanBadges(a)}</div>
+            <div class="ap-card-bottom">
+              <div class="mini-bar-track">
+                <div class="mini-bar-fill" style="width:${pct}%;background:${miss > 0 ? 'var(--alerta)' : 'var(--exito)'};"></div>
+                <div class="mini-bar-mark" style="left:${basePct}%;"></div>
+              </div>
+              <span class="cta-inline">${cta}${SVG.arrowRight}</span>
+            </div>
+          </button>
+        `;
+      }).join('')}
+    </div>
+  `;
+
+  out.innerHTML = tableHtml + cardsHtml;
+}
+
+/* ── Sub-vista 2C: Por Competencia y Resultado (Selección visual) ─ */
+async function cargarConsultaRA(ficha) {
+  const soloActivos = state.rapModo === 'activos';
+  try {
+    const r = await fetch(`/api/consulta_ra/${encodeURIComponent(ficha)}?solo_activos=${soloActivos}`);
+    if (!r.ok) return;
+    state.consultaData = await r.json();
+    state.selectedCompIdx = 0;
+    state.selectedRapIdx = 0;
+    renderRapSection();
+  } catch { /* silent */ }
+}
+
+function setRapModo(modo) {
+  state.rapModo = modo;
+  document.getElementById('rap-tog-activos').classList.toggle('active', modo === 'activos');
+  document.getElementById('rap-tog-todos').classList.toggle('active', modo === 'todos');
+  if (state.fichaActiva) cargarConsultaRA(state.fichaActiva);
+}
+
+function toggleCompDropdown(e) {
+  if (e) e.stopPropagation();
+  state.compDropdownOpen = !state.compDropdownOpen;
+  renderRapSection();
+}
+
+function selectCompetenciaIdx(idx) {
+  state.selectedCompIdx = idx;
+  state.selectedRapIdx = 0;
+  state.compDropdownOpen = false;
+  renderRapSection();
+}
+
+function selectRapIdx(idx) {
+  state.selectedRapIdx = idx;
+  renderRapSection();
+}
+
+function badgeForComp(c) {
+  if (c.estado === 'sin_evaluar') {
+    return `<span class="pill pill-err"><span class="dot"></span>Sin evaluar aún (0 de ${c.total_ras})</span>`;
+  }
+  if (c.estado === 'con_pendientes') {
+    return `<span class="pill pill-warn"><span class="dot"></span>${c.ras_con_pendientes} resultado(s) con pendientes</span>`;
+  }
+  if (c.estado === 'en_curso') {
+    return `<span class="pill pill-info"><span class="dot"></span>En curso (${c.total_ras - c.ras_sin_evaluar} de ${c.total_ras})</span>`;
+  }
+  return `<span class="pill pill-ok"><span class="dot"></span>Al día (${c.total_ras} de ${c.total_ras})</span>`;
+}
+
+function renderRapSection() {
+  const cd = state.consultaData;
+  if (!cd || !cd.competencias || cd.competencias.length === 0) return;
+
+  const allComps = cd.competencias.map((c, idx) => ({ ...c, _idx: idx }));
+  const nPend = allComps.filter(c => c.estado === 'con_pendientes').length;
+  const nSin = allComps.filter(c => c.estado === 'sin_evaluar').length;
+  const nOk = allComps.filter(c => c.estado === 'al_dia').length;
+
+  const qFilters = [
+    { k: 'todas', l: `Todas (${allComps.length})` },
+    { k: 'con_pendientes', l: `Con pendientes (${nPend})` },
+    { k: 'sin_evaluar', l: `Sin iniciar (${nSin})` },
+    { k: 'al_dia', l: `Al día (${nOk})` }
+  ];
+  document.getElementById('comp-quick-filter').innerHTML = qFilters.map(f =>
+    `<button type="button" class="chip-btn ${state.compFilter === f.k ? 'active' : ''}" onclick="state.compFilter='${f.k}'; renderRapSection()">${esc(f.l)}</button>`
+  ).join('');
+
+  const filtered = allComps.filter(c => state.compFilter === 'todas' || c.estado === state.compFilter);
+  const currentComp = filtered.find(c => c._idx === state.selectedCompIdx) || filtered[0] || allComps[0];
+  state.selectedCompIdx = currentComp._idx;
+
+  // Botón selector de competencia a texto completo
+  document.getElementById('comp-picker-selected').innerHTML = `
+    <div style="font-weight:700;font-size:0.86rem;line-height:1.35;word-break:break-word;">${esc(currentComp.competencia)}</div>
+    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px;">
+      ${badgeForComp(currentComp)}
+      <span class="muted">Instructor: ${esc(currentComp.instructor)}</span>
+    </div>
+  `;
+  document.getElementById('comp-picker-arrow').innerHTML = state.compDropdownOpen ? SVG.chevUp : SVG.chevDown;
+
+  // Menú desplegable visual de competencias
+  const menu = document.getElementById('comp-dropdown-menu');
+  menu.classList.toggle('hidden', !state.compDropdownOpen);
+  menu.innerHTML = filtered.map(c => {
+    const isSel = c._idx === currentComp._idx;
+    return `
+      <button type="button" class="dd-item ${isSel ? 'selected' : ''}" onclick="selectCompetenciaIdx(${c._idx})">
+        <div class="dd-row">
+          <strong style="line-height:1.35;word-break:break-word;">${esc(c.competencia)}</strong>
+          ${isSel ? `<span class="text-ok" style="display:inline-flex;align-items:center;gap:3px;flex-shrink:0;">${SVG.check} Activa</span>` : ''}
+        </div>
+        <div class="dd-row" style="margin-top:4px;align-items:center;">
+          ${badgeForComp(c)}
+          <span class="muted">${c.total_ras} resultado(s)</span>
+        </div>
+      </button>
+    `;
+  }).join('');
+
+  // Tarjetas seleccionables de Resultados de Aprendizaje
+  const raps = currentComp.ras || [];
+  if (state.selectedRapIdx >= raps.length) state.selectedRapIdx = 0;
+  const currentRap = raps[state.selectedRapIdx];
+
+  document.getElementById('rap-cards-selector').innerHTML = raps.map((r, i) => {
+    const active = i === state.selectedRapIdx;
+    const nEval = r.evaluados.length;
+    const nSinEval = r.sin_evaluar.length;
+    const nAprob = r.evaluados.filter(x => x.juicio === 'APROBADO').length;
+    const nTot = nEval + nSinEval;
+
+    let pill = `<span class="pill pill-ok">${nAprob} de ${nTot} aprobados</span>`;
+    if (nEval === 0) pill = `<span class="pill pill-err">0 de ${nTot} evaluados</span>`;
+    else if (nSinEval > 0) pill = `<span class="pill pill-warn">Faltan ${nSinEval} de ${nTot}</span>`;
+
+    return `
+      <button type="button" class="rap-select-card ${active ? 'active' : ''}" onclick="selectRapIdx(${i})">
+        <div class="rap-select-head">
+          <span style="display:inline-flex;align-items:center;gap:6px;font-weight:600;color:${active ? 'var(--primario)' : 'var(--texto-suave)'};">
+            <span class="radio-dot"></span>
+            <span>${active ? 'Resultado seleccionado' : 'Seleccionar resultado'}</span>
+          </span>
+          ${pill}
+        </div>
+        <p class="rap-select-desc">${esc(r.ra)}</p>
+      </button>
+    `;
+  }).join('');
+
+  // Panel de detalle del resultado seleccionado
+  const aprob = currentRap.evaluados.filter(x => x.juicio === 'APROBADO').length;
+  const noAprob = currentRap.evaluados.filter(x => x.juicio === 'NO APROBADO').length;
+  const sinEval = currentRap.sin_evaluar.length;
+
+  let detailHtml = `
+    <div class="rap-kpis">
+      <div class="rap-kpi-box">
+        <div class="rap-kpi-lbl">Aprobados</div>
+        <div class="rap-kpi-val text-ok">${aprob}</div>
+      </div>
+      <div class="rap-kpi-box">
+        <div class="rap-kpi-lbl">No aprobados</div>
+        <div class="rap-kpi-val text-err">${noAprob}</div>
+      </div>
+      <div class="rap-kpi-box">
+        <div class="rap-kpi-lbl">Por evaluar</div>
+        <div class="rap-kpi-val text-warn">${sinEval}</div>
+      </div>
+    </div>
+  `;
+
+  if (sinEval > 0) {
+    detailHtml += `
+      <div class="pend-box card-warn">
+        <div class="pend-head">
+          <span class="text-warn" style="display:inline-flex;align-items:center;gap:6px;">
+            ${SVG.warn}<span>Aprendices pendientes por evaluar (${sinEval})</span>
+          </span>
+          <button type="button" class="btn btn-primary btn-sm" onclick="copySelectedRapPendientes()">
+            ${SVG.copy}<span>Copiar pendientes</span>
+          </button>
+        </div>
+        <div class="stack-xs">
+          ${currentRap.sin_evaluar.map(p => `
+            <div class="pend-item">
+              <div>
+                <strong>${esc(p.nombre)}</strong>
+                <span class="pill pill-muted" style="margin-left:6px;">${esc(estadoLabel(p.estado))}</span>
+              </div>
+              <span class="ap-doc">Doc. ${esc(p.doc)}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  } else {
+    detailHtml += `
+      <div class="pend-box card-ok" style="flex-direction:row;align-items:center;gap:8px;color:#166B3A;font-weight:600;font-size:0.82rem;">
+        ${SVG.check}<span>Todos los aprendices del grupo consultado tienen juicio registrado en este resultado.</span>
+      </div>
+    `;
+  }
+
+  if (currentRap.evaluados.length > 0) {
+    detailHtml += `
+      <details style="margin-top:4px;">
+        <summary style="cursor:pointer;font-size:0.82rem;font-weight:600;color:var(--primario);padding:4px 0;">
+          Ver listado de aprendices evaluados (${currentRap.evaluados.length})
+        </summary>
+        <div class="stack-xs" style="margin-top:8px;">
+          ${currentRap.evaluados.map(ev => `
+            <div class="pend-item">
+              <div style="min-width:0;">
+                <strong>${esc(ev.nombre)}</strong>
+                <div class="muted">Instructor: ${esc(ev.instructor)} · ${esc(ev.fecha)}</div>
+              </div>
+              <span class="pill ${ev.juicio === 'APROBADO' ? 'pill-ok' : 'pill-err'}">${ev.juicio === 'APROBADO' ? 'Aprobado' : 'No aprobado'}</span>
+            </div>
+          `).join('')}
+        </div>
+      </details>
+    `;
+  }
+
+  document.getElementById('rap-detail-panel').innerHTML = detailHtml;
+}
+
+function copySelectedRapPendientes() {
+  const cd = state.consultaData;
+  if (!cd) return;
+  const comp = cd.competencias[state.selectedCompIdx];
+  const rap = comp?.ras[state.selectedRapIdx];
+  if (!rap || !rap.sin_evaluar.length) return;
+  const lines = [`Ficha ${state.fichaActiva} — Pendientes por evaluar:`];
+  rap.sin_evaluar.forEach(p => {
+    lines.push(`- ${p.nombre} | Doc. ${p.doc} | ${rap.ra}`);
+  });
+  copyText(lines.join('\n'), 'Listado copiado (Nombre + Documento + Resultado)');
+}
+
+/* ── Sub-vista 2D: Actividad reciente ──────────────────────────── */
+function renderActividad() {
+  const lista = state.dbData?.ultimos_funcionarios || [];
+  const out = document.getElementById('actividad-list');
+  if (lista.length === 0) {
+    out.innerHTML = `<div class="card empty-card"><p class="muted">No hay registros de evaluaciones con fecha en este reporte.</p></div>`;
+    return;
+  }
+  out.innerHTML = lista.map(f => `
+    <div class="act-card">
+      <div class="act-head">
+        <div class="act-name">${esc(f.nombre)}</div>
+        <span class="pill pill-muted font-mono">${esc(f.fecha)}</span>
+      </div>
+      <p class="act-ra">${esc(f.ra)}</p>
+    </div>
+  `).join('');
+}
+
+/* ── Modales de detalle (Aprendiz / No aprobados) ──────────────── */
+function openModal(eyebrowHtml, title, sub, bodyHtml, footerHtml) {
+  document.getElementById('mEyebrow').innerHTML = eyebrowHtml;
+  document.getElementById('mTitle').textContent = title;
+  document.getElementById('mSub').textContent = sub;
+  document.getElementById('mBody').innerHTML = bodyHtml;
+  document.getElementById('mFooter').innerHTML = footerHtml;
+  document.getElementById('appModal').classList.remove('hidden');
+}
+
+function closeModal() {
+  document.getElementById('appModal').classList.add('hidden');
+}
+
+function openAprendizModal(doc) {
+  const a = (state.dbData?.aprendices || []).find(x => x.doc === doc);
+  if (!a) return;
+  const gr = state.dbData.grupo_resumen || { umbral_pct: 70, linea_base_raps: 0 };
+  const pct = Math.round((a.aprobados / Math.max(a.total_ra, 1)) * 100);
+  const miss = getMiss(a);
+  const ahead = getAhead(a);
+
+  let body = '';
+
+  if ((a.no_aprobados_detalle || []).length > 0) {
+    body += `
+      <div class="modal-section card-err">
+        <div class="modal-section-title text-err">${SVG.alert}<span>Resultados No Aprobados (${a.no_aprobados_detalle.length})</span></div>
+        ${a.no_aprobados_detalle.map(r => `
+          <div class="modal-item">
+            <div class="muted">${esc(r.competencia)}</div>
+            <p class="modal-item-desc">${esc(r.ra)}</p>
+            <div class="muted">Instructor: <strong style="color:var(--texto)">${esc(r.instructor)}</strong> · ${esc(r.fecha)}</div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  if (miss > 0) {
+    body += `
+      <div class="modal-section card-warn">
+        <div class="modal-section-title text-warn">${SVG.warn}<span>Resultados pendientes frente al grupo (${miss})</span></div>
+        <div class="muted">Evaluados en al menos el ${gr.umbral_pct} % de sus compañeros activos:</div>
+        ${a.faltantes_grupo.map(r => `
+          <div class="modal-item">
+            <div class="modal-item-top">
+              <span class="muted">${esc(r.competencia)}</span>
+              <span class="pill pill-warn">${r.evaluados_activos} de ${r.total_activos} activos (${r.porcentaje_grupo} %)</span>
+            </div>
+            <p class="modal-item-desc">${esc(r.ra)}</p>
+            <div class="muted">Evaluó al grupo: <strong style="color:var(--texto)">${esc(r.instructor_grupo)}</strong></div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  if (ahead > 0) {
+    body += `
+      <div class="modal-section card-info">
+        <div class="modal-section-title text-info">${SVG.trendUp}<span>Resultados evaluados por encima del grupo (+${ahead})</span></div>
+        <div class="muted">Resultados donde menos del ${gr.umbral_pct} % de la ficha activa cuenta con evaluación:</div>
+        ${a.adelantados_grupo.map(r => `
+          <div class="modal-item">
+            <div class="modal-item-top">
+              <span class="muted">${esc(r.competencia)}</span>
+              <span class="pill pill-info">${esc(r.fecha)}</span>
+            </div>
+            <p class="modal-item-desc">${esc(r.ra)}</p>
+            <div class="muted">${r.evaluados_activos} de ${r.total_activos} activos (${r.porcentaje_grupo} %) · Instructor: <strong style="color:var(--texto)">${esc(r.instructor)}</strong></div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  if (ACTIVOS_ESTADOS.includes(a.estado) && miss === 0 && ahead === 0 && a.no_aprobados === 0) {
+    body += `
+      <div class="modal-section card-ok" style="flex-direction:row;align-items:center;color:#166B3A;font-weight:600;">
+        ${SVG.check}<span>Al día con los ${gr.linea_base_raps} resultados de la línea base del grupo.</span>
+      </div>
+    `;
+  } else if (!ACTIVOS_ESTADOS.includes(a.estado) && a.no_aprobados === 0 && miss === 0 && ahead === 0) {
+    body += `
+      <div class="modal-section card-soft" style="border:1px solid var(--borde);">
+        <div>Estado actual en SofiaPlus: <strong>${esc(estadoLabel(a.estado))}</strong> (${a.aprobados} de ${a.total_ra} resultados aprobados).</div>
+      </div>
+    `;
+  }
+
+  let footer = '';
+  if (miss > 0 || ahead > 0 || (a.no_aprobados_detalle || []).length > 0) {
+    footer += `<button type="button" class="btn btn-primary btn-sm" onclick="copyAprendiz('${esc(a.doc)}')">${SVG.copy}<span>Copiar resultados</span></button>`;
+  }
+  footer += `<button type="button" class="btn btn-secondary btn-sm" onclick="closeModal()">Cerrar</button>`;
+
+  openModal(
+    `<span class="pill pill-muted">${esc(estadoLabel(a.estado))}</span><span class="ap-doc">Doc. ${esc(a.doc)}</span>`,
+    a.nombre,
+    `Avance: ${a.aprobados} de ${a.total_ra} aprobados (${pct}%) · Base del grupo (${gr.umbral_pct}%): ${gr.linea_base_raps} resultados`,
+    body,
+    footer
+  );
+}
+
+function copyAprendiz(doc) {
+  const a = (state.dbData?.aprendices || []).find(x => x.doc === doc);
+  if (!a) return;
+  const lines = [`Ficha ${state.fichaActiva}`];
+  (a.no_aprobados_detalle || []).forEach(r => lines.push(`- [No aprobado] ${a.nombre} | Doc. ${a.doc} | ${r.ra}`));
+  (a.faltantes_grupo || []).forEach(r => lines.push(`- [Faltante] ${a.nombre} | Doc. ${a.doc} | ${r.ra}`));
+  (a.adelantados_grupo || []).forEach(r => lines.push(`- [Adelantado] ${a.nombre} | Doc. ${a.doc} | ${r.ra}`));
+  copyText(lines.join('\n'), `Copiado: ${a.nombre} · Doc. ${a.doc}`);
+}
+
+function openNoAprobModal() {
+  const items = state.dbData?.no_aprobados_global || [];
+  let body = '';
+  if (items.length === 0) {
+    body = `<div class="modal-section card-ok" style="flex-direction:row;align-items:center;color:#166B3A;font-weight:600;">${SVG.check}<span>No hay resultados No Aprobados registrados en esta ficha.</span></div>`;
+  } else {
+    body = items.map(it => `
+      <div class="modal-item" style="background:var(--superficie);">
+        <div class="modal-item-top">
+          <strong>${esc(it.nombre)}</strong>
+          <span class="pill pill-muted">${esc(estadoLabel(it.estado))}</span>
+        </div>
+        <div class="ap-doc">Doc. ${esc(it.doc)}</div>
+        <div class="text-err" style="font-weight:600;">${esc(it.competencia)}</div>
+        <p class="modal-item-desc">${esc(it.ra)}</p>
+        <div class="muted">Instructor: <strong style="color:var(--texto)">${esc(it.instructor)}</strong> · ${esc(it.fecha)}</div>
+      </div>
+    `).join('');
+  }
+  const footer = `
+    ${items.length > 0 ? `<button type="button" class="btn btn-primary btn-sm" onclick="copyAllNoAprob()">${SVG.copy}<span>Copiar listado</span></button>` : ''}
+    <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal()">Cerrar</button>
+  `;
+  openModal(`<span class="pill pill-err">Atención prioritaria</span>`, `Resultados No Aprobados (${items.length})`, `Ficha ${state.fichaActiva}`, body, footer);
+}
+
+function copyAllNoAprob() {
+  const items = state.dbData?.no_aprobados_global || [];
+  if (items.length === 0) {
+    showToast('No hay resultados No Aprobados para copiar.');
+    return;
+  }
+  const lines = [`Ficha ${state.fichaActiva} — Resultados No Aprobados:`];
+  items.forEach(it => lines.push(`- ${it.nombre} | Doc. ${it.doc} | ${it.ra}`));
+  copyText(lines.join('\n'), 'Listado de No Aprobados copiado');
+}
+
+function copyActaNivelacion() {
+  if (!state.dbData) {
+    showToast('Carga primero una ficha en el Paso 2 para copiar el listado.');
+    return;
+  }
+  const rezagados = (state.dbData.aprendices || []).filter(a => ACTIVOS_ESTADOS.includes(a.estado) && getMiss(a) > 0);
+  if (rezagados.length === 0) {
+    showToast('No hay aprendices activos con resultados pendientes frente al grupo.');
+    return;
+  }
+  const lines = [`Ficha ${state.fichaActiva} — Aprendices por nivelar frente al grupo:`];
+  rezagados.forEach(a => {
+    a.faltantes_grupo.forEach(r => lines.push(`- ${a.nombre} | Doc. ${a.doc} | ${r.ra}`));
+  });
+  copyText(lines.join('\n'), 'Listado de nivelación copiado');
+}
+
+/* ── Tareas SSE (Descargar de SofiaPlus y Generar PDF) ─────────── */
+function cerrarPanelEjecucion() {
+  document.getElementById('executionPanel').classList.add('hidden');
+}
+
+function toggleLogBox() {
+  const box = document.getElementById('logBox');
+  const lbl = document.getElementById('btnToggleLogLbl');
+  const hidden = box.classList.toggle('hidden');
+  lbl.textContent = hidden ? 'Ver registro técnico' : 'Ocultar registro técnico';
+}
+
+function clearLog() {
+  document.getElementById('logBody').innerHTML = '';
+}
+
 function addLog(level, msg) {
   const body = document.getElementById('logBody');
-  // Limpiar placeholder la primera vez
-  if (body.querySelector('.log-line[style]')) body.innerHTML = '';
-
   const span = document.createElement('span');
   span.className = `log-line ${level || ''}`;
-  const prefix = { ok: '✔ ', err: '✘ ', info: '→ ', titulo: '══ ' }[level] || '';
-  span.textContent = prefix + msg;
+  span.textContent = msg;
   body.appendChild(span);
   body.appendChild(document.createElement('br'));
   body.scrollTop = body.scrollHeight;
 }
 
-function clearLog() {
-  document.getElementById('logBody').innerHTML =
-    '<span class="log-line" style="color:rgba(255,255,255,.2); font-style:italic;">Log limpiado.</span>';
-}
-
-/* ── Steps ─────────────────────────────────────────────────────── */
-function renderSteps(pasos) {
+function renderTaskSteps(pasos) {
   const list = document.getElementById('stepsList');
-  list.innerHTML = '';
-  pasos.forEach((label, i) => {
-    const div = document.createElement('div');
-    div.className = 'step pendiente';
-    div.id = `step_${i}`;
-    div.innerHTML = `
-      <div class="step-icon">○</div>
-      <div class="step-label">${label}</div>`;
-    list.appendChild(div);
-  });
+  list.innerHTML = pasos.map((label, i) => `
+    <div class="step-row pendiente" id="step_${i}">
+      <span class="step-icon ic-wrap">${SVG.circle}</span>
+      <span>${esc(label)}</span>
+    </div>
+  `).join('');
 }
 
-function updateStep(index, estado) {
+function updateTaskStep(index, estado) {
   if (index < 0) {
-    // error genérico: marca el último paso en curso como error
-    document.querySelectorAll('.step.en-curso').forEach(s => {
-      s.className = 'step error';
-      s.querySelector('.step-icon').textContent = '✘';
+    document.querySelectorAll('.step-row.en-curso').forEach(el => {
+      el.className = 'step-row error';
+      el.querySelector('.step-icon').innerHTML = SVG.x;
     });
     return;
   }
   const el = document.getElementById(`step_${index}`);
   if (!el) return;
-  const icons = { 'en_curso': '◉', 'listo': '✔', 'error': '✘' };
-  el.className = `step ${estado.replace('_', '-')}`;
-  el.querySelector('.step-icon').textContent = icons[estado] || '○';
+  const cls = estado.replace('_', '-');
+  el.className = `step-row ${cls}`;
+  const map = { en_curso: SVG.clock, listo: SVG.check, error: SVG.x };
+  el.querySelector('.step-icon').innerHTML = map[estado] || SVG.circle;
 }
 
-/* ── Status pill ───────────────────────────────────────────────── */
-function setStatus(estado, texto) {
-  const pill = document.getElementById('statusPill');
-  pill.className = `status-pill ${estado}`;
-  pill.textContent = texto;
+function setTaskStatus(cls, text) {
+  const p = document.getElementById('statusPill');
+  p.className = `status-pill ${cls}`;
+  p.textContent = text;
 }
 
-function setSpinner(on) {
-  document.getElementById('spinner').classList.toggle('hidden', !on);
-}
-
-/* ── Botones y bloqueo ─────────────────────────────────────────── */
-const allBtns = ['btn_descargar', 'btn_consultar'];
-
-function lockUI() {
-  ocupado = true;
-  allBtns.forEach(id => {
+function lockActionButtons(locked) {
+  state.ocupado = locked;
+  ['btn_descargar', 'btn_consultar'].forEach(id => {
     const b = document.getElementById(id);
-    b.disabled = true;
+    if (b) b.disabled = locked;
   });
 }
 
-function unlockUI() {
-  ocupado = false;
-  allBtns.forEach(id => {
-    document.getElementById(id).disabled = false;
-  });
+function prepararPanelEjecucion(titulo, kind, ficha) {
+  if (state.ocupado) {
+    showToast('Ya hay un proceso en ejecución. Espera a que termine.');
+    return false;
+  }
+  lockActionButtons(true);
+  state.activeTaskKind = kind;
+  state.activeTaskFicha = ficha;
+
+  const panel = document.getElementById('executionPanel');
+  panel.classList.remove('hidden');
+  document.getElementById('progressTitle').textContent = titulo;
+  document.getElementById('resultBanner').className = 'result-banner hidden';
+  document.getElementById('btnDownload').classList.add('hidden');
+  document.getElementById('spinner').classList.remove('hidden');
+  setTaskStatus('running', 'EJECUTANDO');
+  renderTaskSteps([]);
+  addLog('titulo', '── ' + titulo);
+  panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  return true;
 }
 
-/* ── SSE listener ──────────────────────────────────────────────── */
+async function iniciarTarea(endpoint, payload) {
+  try {
+    const r = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const d = await r.json();
+    if (!r.ok) {
+      addLog('err', d.error || 'Error iniciando el proceso');
+      lockActionButtons(false);
+      document.getElementById('spinner').classList.add('hidden');
+      setTaskStatus('error', 'ERROR');
+      showToast(d.error || 'Error al iniciar la tarea.');
+      return;
+    }
+    state.currentTaskId = d.task_id;
+    renderTaskSteps(d.pasos || []);
+    conectarSSE(d.task_id);
+  } catch (err) {
+    addLog('err', 'Error de red: ' + err.message);
+    lockActionButtons(false);
+    document.getElementById('spinner').classList.add('hidden');
+    setTaskStatus('error', 'ERROR');
+  }
+}
+
 function conectarSSE(taskId) {
-  if (currentEventSource) currentEventSource.close();
-
+  if (state.currentEventSource) state.currentEventSource.close();
   const es = new EventSource(`/api/stream/${taskId}`);
-  currentEventSource = es;
+  state.currentEventSource = es;
 
-  es.onmessage = (e) => {
+  es.onmessage = async (e) => {
     const ev = JSON.parse(e.data);
-
     if (ev.type === '_eof') {
       es.close();
-      unlockUI();
-      setSpinner(false);
+      lockActionButtons(false);
+      document.getElementById('spinner').classList.add('hidden');
       return;
     }
-
-    if (ev.type === 'log') {
-      addLog(ev.level, ev.msg);
-      return;
-    }
-
-    if (ev.type === 'paso') {
-      updateStep(ev.index, ev.estado);
-      return;
-    }
+    if (ev.type === 'log') { addLog(ev.level, ev.msg); return; }
+    if (ev.type === 'paso') { updateTaskStep(ev.index, ev.estado); return; }
 
     if (ev.type === 'archivo') {
       const btn = document.getElementById('btnDownload');
       btn.href = `/api/descargar-archivo/${taskId}`;
       btn.download = ev.nombre;
-      const icono = ev.es_zip ? '📦' : '📄';
-      btn.textContent = `⬇ ${icono} ${ev.nombre}`;
-      btn.classList.add('show');
-      // Disparar la descarga automáticamente
-      setTimeout(() => btn.click(), 400);
+      btn.innerHTML = `${SVG.download}<span>Descargar ${esc(ev.nombre)}</span>`;
+      btn.classList.remove('hidden');
+      if (state.activeTaskKind === 'consultar') {
+        setTimeout(() => btn.click(), 350);
+      }
       return;
     }
 
     if (ev.type === 'fin') {
       const banner = document.getElementById('resultBanner');
-      banner.className = `result-banner show ${ev.exito ? 'exito' : 'error'}`;
-      document.getElementById('resultIcon').textContent = ev.exito ? '✅' : '❌';
+      banner.className = `result-banner ${ev.exito ? 'exito' : 'error'}`;
+      document.getElementById('resultIcon').innerHTML = ev.exito ? SVG.check : SVG.alert;
       document.getElementById('resultMsg').textContent = ev.msg;
+      document.getElementById('progressTitle').textContent = ev.exito ? 'Proceso completado' : 'Proceso detenido';
+      setTaskStatus(ev.exito ? 'done' : 'error', ev.exito ? 'LISTO' : 'ERROR');
 
-      document.getElementById('progressTitle').textContent =
-        ev.exito ? 'Proceso completado' : 'Proceso detenido';
-      setStatus(ev.exito ? 'done' : 'error', ev.exito ? 'LISTO' : 'ERROR');
+      // Si era una descarga de SofiaPlus exitosa, actualizar lista y pasar directo al Análisis
+      if (ev.exito && state.activeTaskKind === 'descargar' && state.activeTaskFicha) {
+        await cargarFichasServidor();
+        state.selectedSrvFichaId = state.activeTaskFicha;
+        renderStep1Dropdowns();
+        await cargarDashboardPorFicha(state.activeTaskFicha);
+      }
     }
   };
 
   es.onerror = () => {
     es.close();
-    unlockUI();
-    setSpinner(false);
-    setStatus('error', 'ERROR');
-    addLog('err', 'Conexión con el servidor interrumpida.');
+    lockActionButtons(false);
+    document.getElementById('spinner').classList.add('hidden');
+    setTaskStatus('error', 'ERROR');
+    addLog('err', 'Conexión interrumpida con el servidor.');
   };
-}
-
-/* ── Inicio de tareas ──────────────────────────────────────────── */
-function _prepararUI(titulo, pasos) {
-  if (ocupado) {
-    alert('Ya hay un proceso en curso. Espera a que termine.');
-    return false;
-  }
-  lockUI();
-
-  // Reset panel
-  document.getElementById('progressTitle').textContent = titulo;
-  document.getElementById('resultBanner').className = 'result-banner';
-  document.getElementById('btnDownload').className = 'btn-download';
-  setStatus('running', 'EJECUTANDO');
-  setSpinner(true);
-  renderSteps(pasos);
-  addLog('titulo', titulo);
-  return true;
-}
-
-async function _iniciar(endpoint, payload) {
-  try {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      addLog('err', data.error || 'Error desconocido');
-      unlockUI(); setSpinner(false);
-      setStatus('error', 'ERROR');
-      return;
-    }
-    currentTaskId = data.task_id;
-    renderSteps(data.pasos);
-    conectarSSE(currentTaskId);
-  } catch (err) {
-    addLog('err', `Error de red: ${err.message}`);
-    unlockUI(); setSpinner(false);
-    setStatus('error', 'ERROR');
-  }
 }
 
 function iniciarDescargar() {
-  const usuario    = document.getElementById('d_usuario').value.trim();
+  const usuario = document.getElementById('d_usuario').value.trim();
   const contrasena = document.getElementById('d_contrasena').value.trim();
-  const ficha      = document.getElementById('d_ficha').value.trim();
+  const ficha = document.getElementById('d_ficha').value.trim();
   if (!usuario || !contrasena || !ficha) {
-    alert('Completa usuario, contraseña y número de ficha.'); return;
+    showToast('Complete número de documento, contraseña y número de ficha.');
+    return;
   }
-  if (!_prepararUI('Descargando reporte · Ficha ' + ficha, [])) return;
-  _iniciar('/api/descargar', { usuario, contrasena, numero_ficha: ficha });
+  if (!prepararPanelEjecucion('Descargando reporte · Ficha ' + ficha, 'descargar', ficha)) return;
+  iniciarTarea('/api/descargar', { usuario, contrasena, numero_ficha: ficha });
 }
 
 function iniciarConsultar() {
-  const ficha    = document.getElementById('c_ficha').value.trim();
-  if (!ficha) { alert('Ingresa el número de ficha.'); return; }
-  const nombre   = document.getElementById('c_nombre').value.trim();
-  const apellido = document.getElementById('c_apellido').value.trim();
-  const tipo     = document.querySelector('input[name="c_tipo"]:checked').value;
-  const activos  = document.getElementById('c_activos').checked;
-  if (!_prepararUI('Generando informe · Ficha ' + ficha, [])) return;
-  _iniciar('/api/consultar', { numero_ficha: ficha, nombre, apellido, tipo, solo_activos: activos });
-}
-
-/* ── Inicialización ────────────────────────────────────────────── */
-let _carpetaSeleccionada = null;
-
-(async () => {
-  try {
-    const r = await fetch('/api/carpeta');
-    const d = await r.json();
-    const badge = document.getElementById('carpetaBadge');
-    const nombreCarpeta = d.carpeta.replace(/\\/g, '/').split('/').filter(Boolean).pop() || d.carpeta;
-    badge.textContent = '📂 ' + nombreCarpeta;
-    document.getElementById('carpetaActualDisplay').textContent = d.carpeta;
-    _carpetaSeleccionada = d.carpeta;
-  } catch { /* silent */ }
-})();
-
-/* ── Modal carpeta ─────────────────────────────────────────────── */
-function abrirModalCarpeta() {
-  document.getElementById('modalCarpeta').classList.add('open');
-  document.getElementById('modalMsg').className = 'modal-msg';
-  explorarRuta(_carpetaSeleccionada || '');
-}
-
-function cerrarModalCarpeta() {
-  document.getElementById('modalCarpeta').classList.remove('open');
-}
-
-function cerrarModalSiOverlay(e) {
-  if (e.target.id === 'modalCarpeta') cerrarModalCarpeta();
-}
-
-let _rutaExplorada = '';
-let _clickTimer = null;
-
-async function explorarRuta(ruta) {
-  const input = document.getElementById('explorerInput');
-  if (ruta === undefined) ruta = input.value.trim();
-  if (ruta) input.value = ruta;
-
-  const list = document.getElementById('explorerList');
-  list.innerHTML = '<div class="explorer-loading">Cargando…</div>';
-
-  try {
-    const url = '/api/explorar' + (ruta ? '?ruta=' + encodeURIComponent(ruta) : '');
-    const r = await fetch(url);
-    const d = await r.json();
-
-    if (d.error) {
-      list.innerHTML = `<div class="explorer-loading" style="color:var(--rojo)">${d.error}</div>`;
-      return;
-    }
-
-    _rutaExplorada = d.ruta_actual || ruta;
-    document.getElementById('explorerBar').textContent = _rutaExplorada || '/';
-    input.value = _rutaExplorada;
-
-    list.innerHTML = '';
-    if (!d.elementos || d.elementos.length === 0) {
-      list.innerHTML = '<div class="explorer-loading">Carpeta vacía</div>';
-      return;
-    }
-
-    d.elementos.forEach(el => {
-      const div = document.createElement('div');
-      div.className = 'explorer-item';
-      if (el.ruta === _carpetaSeleccionada) div.classList.add('selected');
-
-      const icon = el.tipo === 'padre' ? '⬆' : '📁';
-      div.innerHTML = `<span class="explorer-icon">${icon}</span><span>${el.nombre}</span>`;
-      div.title = el.ruta;
-
-      // Simple click → seleccionar como destino
-      div.addEventListener('click', () => {
-        clearTimeout(_clickTimer);
-        _clickTimer = setTimeout(() => {
-          if (el.tipo !== 'padre') {
-            _carpetaSeleccionada = el.ruta;
-            document.getElementById('explorerInput').value = el.ruta;
-            document.querySelectorAll('.explorer-item').forEach(i => i.classList.remove('selected'));
-            div.classList.add('selected');
-          } else {
-            explorarRuta(el.ruta);
-          }
-        }, 220);
-      });
-
-      // Double click → entrar a la carpeta
-      div.addEventListener('dblclick', () => {
-        clearTimeout(_clickTimer);
-        explorarRuta(el.ruta);
-      });
-
-      list.appendChild(div);
-    });
-
-  } catch (err) {
-    list.innerHTML = `<div class="explorer-loading" style="color:var(--rojo)">Error: ${err.message}</div>`;
-  }
-}
-
-async function guardarCarpeta() {
-  const ruta = document.getElementById('explorerInput').value.trim() || _carpetaSeleccionada;
-  if (!ruta) {
-    mostrarMsgModal('err', 'Selecciona o escribe una ruta primero.');
+  const ficha = document.getElementById('c_ficha').value.trim() || state.fichaActiva;
+  if (!ficha) {
+    showToast('Ingrese el número de ficha para generar el informe.');
     return;
   }
+  const nombre = document.getElementById('c_nombre').value.trim();
+  const apellido = document.getElementById('c_apellido').value.trim();
+  const tipo = document.querySelector('input[name="c_tipo"]:checked')?.value || 'consolidado';
+  const soloActivos = document.getElementById('c_activos').checked;
+  if (!prepararPanelEjecucion('Generando informe PDF · Ficha ' + ficha, 'consultar', ficha)) return;
+  iniciarTarea('/api/consultar', { numero_ficha: ficha, nombre, apellido, tipo, solo_activos: soloActivos });
+}
 
-  const btn = document.getElementById('btnGuardarCarpeta');
-  btn.disabled = true;
-  btn.textContent = 'Guardando…';
+/* ── Cierre de menús desplegables al hacer clic fuera ──────────── */
+document.addEventListener('click', () => {
+  let changedStep1 = false;
+  if (state.dlFichaOpen) { state.dlFichaOpen = false; changedStep1 = true; }
+  if (state.srvFichaOpen) { state.srvFichaOpen = false; changedStep1 = true; }
+  if (changedStep1) renderStep1Dropdowns();
 
-  try {
-    const r = await fetch('/api/carpeta', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ carpeta: ruta }),
-    });
-    const d = await r.json();
-
-    if (!r.ok) {
-      mostrarMsgModal('err', d.error || 'Error al guardar.');
-    } else {
-      _carpetaSeleccionada = d.carpeta;
-      document.getElementById('carpetaBadge').textContent = '📂 ' + d.carpeta;
-      document.getElementById('carpetaActualDisplay').textContent = d.carpeta;
-      mostrarMsgModal('ok', '✔ Carpeta guardada correctamente.');
-      setTimeout(cerrarModalCarpeta, 1200);
-    }
-  } catch (err) {
-    mostrarMsgModal('err', `Error de red: ${err.message}`);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Guardar carpeta';
+  if (state.compDropdownOpen) {
+    state.compDropdownOpen = false;
+    renderRapSection();
   }
-}
+});
 
-function mostrarMsgModal(tipo, msg) {
-  const el = document.getElementById('modalMsg');
-  el.className = `modal-msg ${tipo}`;
-  el.textContent = msg;
-}
-/* ── Dashboard ─────────────────────────────────────────────────── */
-const DB_ESTADO_COLORS = {
-  'EN FORMACION':    '#185FA5',
-  'CANCELADO':       '#888780',
-  'TRASLADADO':      '#D85A30',
-  'RETIRO VOLUNTARIO':'#BA7517',
-  'APLAZADO':        '#639922',
-  'CONDICIONADO':    '#D4537E',
-};
-const DB_ESTADO_BADGE = {
-  'EN FORMACION':'db-badge-b','CANCELADO':'db-badge-gr','TRASLADADO':'db-badge-gr',
-  'RETIRO VOLUNTARIO':'db-badge-a','APLAZADO':'db-badge-a','CONDICIONADO':'db-badge-r',
-};
-const DB_ESTADO_LABEL = {
-  'EN FORMACION':'En formación','CANCELADO':'Cancelado','TRASLADADO':'Trasladado',
-  'RETIRO VOLUNTARIO':'Retiro vol.','APLAZADO':'Aplazado','CONDICIONADO':'Condicionado',
-};
-const DB_JUICIO_COLORS = {'APROBADO':'#1d9e75','POR EVALUAR':'#BA7517','NO APROBADO':'#e24b4a'};
-
-let _dbData      = null;
-let _dbFiltro    = 'todos';
-let _dbChartEst  = null;
-let _dbChartJui  = null;
-
-async function cargarDashboard() {
-  const ficha = document.getElementById('db_ficha').value.trim();
-  if (!ficha) { alert('Ingresa el número de ficha.'); return; }
-
-  const btn = document.getElementById('btn_dashboard');
-  btn.disabled = true;
-  btn.innerHTML = '<span class="btn-icon">⏳</span> Cargando…';
-
-  try {
-    const r = await fetch(`/api/dashboard/${encodeURIComponent(ficha)}`);
-    const d = await r.json();
-    if (!r.ok) { alert(d.error || 'Error al cargar el dashboard.'); return; }
-    _dbData = d;
-    _dbFiltro = 'todos';
-    _renderDashboard();
-    await _dbCargarConsulta(ficha);
-    document.getElementById('dashboardPanel').style.display = 'block';
-    document.getElementById('panel-right') && (document.getElementById('panel-right').style.display = 'none');
-    document.getElementById('dashboardPanel').scrollIntoView({behavior:'smooth', block:'start'});
-  } catch(e) {
-    alert('Error de red: ' + e.message);
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = '<span class="btn-icon">📊</span> Ver dashboard';
-  }
-}
-
-function seleccionarYSubirArchivo() {
-  const ficha = document.getElementById('db_ficha').value.trim();
-  if (!ficha) { alert('Ingresa el número de ficha antes de subir el archivo.'); return; }
-  document.getElementById('db_archivo').click();
-}
-
-async function subirYcargarDashboard() {
-  const ficha  = document.getElementById('db_ficha').value.trim();
-  const input  = document.getElementById('db_archivo');
-  const archivo = input.files[0];
-  const estado = document.getElementById('db_upload_status');
-
-  if (!ficha)   { alert('Ingresa el número de ficha.'); return; }
-  if (!archivo) { alert('Selecciona el archivo Excel del reporte para subir.'); return; }
-
-  const btn = document.getElementById('btn_dashboard_subir');
-  btn.disabled = true;
-  btn.innerHTML = '<span class="btn-icon">⏳</span> Subiendo…';
-  if (estado) estado.textContent = archivo.name;
-
-  try {
-    const formData = new FormData();
-    formData.append('numero_ficha', ficha);
-    formData.append('archivo', archivo);
-
-    const rUp = await fetch('/api/dashboard/subir', { method: 'POST', body: formData });
-    const dUp = await rUp.json();
-    if (!rUp.ok) { alert(dUp.error || 'Error al subir el archivo.'); return; }
-
-    if (estado) estado.textContent = '✔ ' + archivo.name;
-    await cargarDashboard();
-  } catch(e) {
-    alert('Error de red: ' + e.message);
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = '<span class="btn-icon">⬆</span> Subir y ver dashboard';
-    input.value = '';
-  }
-}
-
-function _renderDashboard() {
-  const d = _dbData;
-  const m = d.ficha_meta;
-
-  document.getElementById('dbTitulo').textContent =
-    `Juicios evaluativos — Ficha ${m.ficha}`;
-  const horaSufijo = m.hora_descarga && m.hora_descarga !== '—' ? ` · ${m.hora_descarga}` : '';
-  document.getElementById('dbSubtitulo').textContent =
-    `${m.denominacion} · ${m.regional} · ${m.centro} · Reporte: ${m.fecha_reporte}${horaSufijo}`;
-
-  document.getElementById('dbTotalAp').textContent        = d.total_aprendices;
-  document.getElementById('dbActivos').textContent         = d.aprendices_activos;
-  document.getElementById('dbRaNoAprob').textContent       = d.ra_no_aprobados;
-  document.getElementById('dbCompSinEvaluar').textContent  = d.competencias_sin_evaluar;
-
-  _renderCharts(d);
-  _renderFuncionarios(d.ultimos_funcionarios);
-  _renderFiltros(d.aprendices);
-  _renderTablaAp();
-}
-
-function _renderCharts(d) {
-  const estLabels = Object.keys(d.estados);
-  const estVals   = Object.values(d.estados);
-  const estColors = estLabels.map(l => DB_ESTADO_COLORS[l] || '#888780');
-
-  const legEst = document.getElementById('dbLegEstados');
-  legEst.innerHTML = estLabels.map((l,i) =>
-    `<span style="display:flex;align-items:center;gap:4px;">
-      <span style="width:9px;height:9px;border-radius:2px;background:${estColors[i]};flex-shrink:0;display:inline-block;"></span>
-      ${DB_ESTADO_LABEL[l]||l} (${estVals[i]})
-    </span>`
-  ).join('');
-
-  if (_dbChartEst) _dbChartEst.destroy();
-  _dbChartEst = new Chart(document.getElementById('dbChartEstados'), {
-    type: 'doughnut',
-    data: { labels: estLabels, datasets: [{ data: estVals, backgroundColor: estColors, borderWidth: 2, borderColor: 'transparent' }] },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
-  });
-
-  const juiLabels = Object.keys(d.juicios);
-  const juiVals   = Object.values(d.juicios);
-  const juiColors = juiLabels.map(l => DB_JUICIO_COLORS[l] || '#888780');
-  const total     = juiVals.reduce((a,b) => a+b, 0);
-
-  const legJui = document.getElementById('dbLegJuicios');
-  legJui.innerHTML = juiLabels.map((l,i) =>
-    `<span style="display:flex;align-items:center;gap:4px;">
-      <span style="width:9px;height:9px;border-radius:2px;background:${juiColors[i]};flex-shrink:0;display:inline-block;"></span>
-      ${l.charAt(0)+l.slice(1).toLowerCase()} (${juiVals[i]} — ${Math.round(juiVals[i]/total*100)}%)
-    </span>`
-  ).join('');
-
-  if (_dbChartJui) _dbChartJui.destroy();
-  _dbChartJui = new Chart(document.getElementById('dbChartJuicios'), {
-    type: 'doughnut',
-    data: { labels: juiLabels, datasets: [{ data: juiVals, backgroundColor: juiColors, borderWidth: 2, borderColor: 'transparent' }] },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
-  });
-}
-
-function _renderFuncionarios(lista) {
-  const el = document.getElementById('dbFuncionarios');
-  el.innerHTML = lista.map(f =>
-    `<div class="db-func-row">
-      <div style="flex:1;min-width:0;">
-        <div class="db-func-name">${f.nombre}</div>
-        <div class="db-func-ra">${f.ra}</div>
-      </div>
-      <div class="db-func-date">${f.fecha}</div>
-    </div>`
-  ).join('');
-}
-
-function _renderFiltros(aprendices) {
-  const estados = ['todos', ...new Set(aprendices.map(a => a.estado))];
-  const cont = document.getElementById('dbFiltros');
-  cont.innerHTML = estados.map(e =>
-    `<button class="db-tab-btn${e===_dbFiltro?' active':''}"
-      onclick="dbFiltrar('${e}',this)">
-      ${e==='todos'?'Todos':(DB_ESTADO_LABEL[e]||e)}
-    </button>`
-  ).join('');
-}
-
-function dbFiltrar(estado, btn) {
-  _dbFiltro = estado;
-  document.querySelectorAll('.db-tab-btn').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  _renderTablaAp();
-}
-
-function _juicioBadge(j) {
-  if (j==='APROBADO')    return '<span class="db-badge db-badge-g">Aprobado</span>';
-  if (j==='NO APROBADO') return '<span class="db-badge db-badge-r">No aprobado</span>';
-  return '<span class="db-badge db-badge-gr">Por evaluar</span>';
-}
-
-function _renderTablaAp() {
-  const data = _dbFiltro === 'todos'
-    ? _dbData.aprendices
-    : _dbData.aprendices.filter(a => a.estado === _dbFiltro);
-
-  let html = '';
-  data.forEach((ap) => {
-    const pct = Math.round(ap.aprobados / Math.max(ap.total_ra, 1) * 100);
-    const bc  = DB_ESTADO_BADGE[ap.estado] || 'db-badge-gr';
-    const el  = DB_ESTADO_LABEL[ap.estado] || ap.estado;
-
-    html += `<tr>
-      <td>${ap.nombre}</td>
-      <td data-label="Estado"><span class="db-badge ${bc}">${el}</span></td>
-      <td data-label="Total" style="text-align:right;">${ap.total_ra}</td>
-      <td data-label="Aprobados" style="text-align:right;color:#1d9e75;font-weight:500;">${ap.aprobados}</td>
-      <td data-label="No aprob." style="text-align:right;color:${ap.no_aprobados>0?'#e24b4a':'var(--texto-suave)'};">${ap.no_aprobados}</td>
-      <td data-label="Progreso">
-        <div style="font-size:10px;color:var(--texto-suave);">${pct}%</div>
-        <div class="db-pb"><div class="db-pf" style="width:${pct}%"></div></div>
-      </td>
-    </tr>`;
-  });
-
-  document.getElementById('dbTbody').innerHTML = html;
-}
-
-/* ── Consulta por competencia y RA ─────────────────────────────── */
-let _dbConsultaData = null;
-let _dbModoConsulta = 'todos';
-
-function dbSetToggle(m) {
-  _dbModoConsulta = m;
-  document.getElementById('dbTogTodos').className = 'db-tog-btn' + (m === 'todos' ? ' db-tog-todos' : '');
-  document.getElementById('dbTogActivos').className = 'db-tog-btn' + (m === 'activos' ? ' db-tog-activos' : '');
-  const ficha = document.getElementById('db_ficha').value.trim();
-  if (ficha && _dbConsultaData) _dbCargarConsulta(ficha).then(dbRenderConsulta);
-  else dbRenderConsulta();
-}
-
-async function _dbCargarConsulta(ficha) {
-  const soloActivos = _dbModoConsulta === 'activos';
-  const r = await fetch(`/api/consulta_ra/${encodeURIComponent(ficha)}?solo_activos=${soloActivos}`);
-  if (!r.ok) return;
-  _dbConsultaData = await r.json();
-  const selComp = document.getElementById('dbSelComp');
-  selComp.innerHTML = '<option value="">— Selecciona una competencia —</option>'
-    + _dbConsultaData.competencias.map((c, i) =>
-        `<option value="${i}">${c.competencia}</option>`
-      ).join('');
-  selComp.disabled = false;
-  document.getElementById('dbSelRA').disabled = true;
-  document.getElementById('dbSelRA').innerHTML = '<option value="">— Selecciona primero una competencia —</option>';
-  document.getElementById('dbConsultaPlaceholder').textContent = 'Selecciona una competencia y un resultado de aprendizaje';
-  document.getElementById('dbConsultaPlaceholder').style.display = 'block';
-  document.getElementById('dbConsultaResult').style.display = 'none';
-}
-
-function dbOnCompChange() {
-  const ci = document.getElementById('dbSelComp').value;
-  const selRA = document.getElementById('dbSelRA');
-  document.getElementById('dbConsultaResult').style.display = 'none';
-  document.getElementById('dbConsultaPlaceholder').style.display = 'block';
-  document.getElementById('dbConsultaPlaceholder').textContent = 'Selecciona un resultado de aprendizaje';
-  if (ci === '') { selRA.disabled = true; selRA.innerHTML = '<option value="">— Selecciona primero una competencia —</option>'; return; }
-  const comp = _dbConsultaData.competencias[parseInt(ci)];
-  selRA.innerHTML = '<option value="">— Selecciona un resultado —</option>'
-    + comp.ras.map((r, i) => `<option value="${i}">${r.ra}</option>`).join('');
-  selRA.disabled = false;
-}
-
-function dbRenderConsulta() {
-  const ci = document.getElementById('dbSelComp').value;
-  const ri = document.getElementById('dbSelRA').value;
-  if (ci === '' || ri === '') return;
-
-  const ORDEN_ESTADO = ['EN FORMACION','CONDICIONADO','APLAZADO','TRASLADADO','RETIRO VOLUNTARIO','CANCELADO'];
-  const ACTIVOS = ['EN FORMACION', 'CONDICIONADO'];
-  const ESTADO_BADGE = {'EN FORMACION':'db-badge-b','CONDICIONADO':'db-badge-a'};
-  const ESTADO_LABEL = {
-    'EN FORMACION':'En formación','CONDICIONADO':'Condicionado',
-    'APLAZADO':'Aplazado','RETIRO VOLUNTARIO':'Retiro vol.',
-    'CANCELADO':'Cancelado','TRASLADADO':'Trasladado',
-  };
-
-  const d = _dbConsultaData.competencias[parseInt(ci)].ras[parseInt(ri)];
-  const filtrar = a => _dbModoConsulta === 'todos' || ACTIVOS.includes(a.estado);
-
-  const evaluados   = d.evaluados.filter(filtrar);
-  const sinEvaluar  = d.sin_evaluar.filter(filtrar);
-  const aprobados   = evaluados.filter(a => a.juicio === 'APROBADO').length;
-  const noAprobados = evaluados.filter(a => a.juicio === 'NO APROBADO').length;
-
-  document.getElementById('dbCmEval').textContent    = evaluados.length;
-  document.getElementById('dbCmAprob').textContent   = aprobados;
-  document.getElementById('dbCmNoAprob').textContent = noAprobados;
-  document.getElementById('dbCmSinEval').textContent = sinEvaluar.length;
-
-  const eBadge = e => `<span class="db-badge ${ESTADO_BADGE[e]||'db-badge-gr'}">${ESTADO_LABEL[e]||e}</span>`;
-
-  document.getElementById('dbCmTbEval').innerHTML = evaluados.length === 0
-    ? `<tr><td colspan="5" style="text-align:center;color:var(--texto-suave);padding:12px;font-size:12px;">Sin registros de evaluación</td></tr>`
-    : evaluados.map(a => `<tr>
-        <td>${a.nombre}</td>
-        <td data-label="Estado">${eBadge(a.estado)}</td>
-        <td data-label="Juicio"><span class="db-badge ${a.juicio==='APROBADO'?'db-badge-g':'db-badge-r'}">${a.juicio==='APROBADO'?'Aprobado':'No aprobado'}</span></td>
-        <td data-label="Instructor">${a.instructor}</td>
-        <td data-label="Fecha">${a.fecha}</td>
-      </tr>`).join('');
-
-  const sinEvalSorted = [...sinEvaluar].sort((a,b) =>
-    ORDEN_ESTADO.indexOf(a.estado) - ORDEN_ESTADO.indexOf(b.estado));
-
-  document.getElementById('dbCmTbSinEval').innerHTML = sinEvalSorted.length === 0
-    ? `<tr><td colspan="2" style="text-align:center;color:var(--texto-suave);padding:12px;font-size:12px;">Todos los aprendices tienen este resultado evaluado.</td></tr>`
-    : sinEvalSorted.map(a => `<tr>
-        <td>${a.nombre}</td>
-        <td data-label="Estado">${eBadge(a.estado)}</td>
-      </tr>`).join('');
-
-  // Marcar tabla sin evaluar para layout de 2 columnas en móvil
-  const tblSinEval = document.getElementById('dbCmTbSinEval').closest('table');
-  if (tblSinEval) tblSinEval.classList.add('tbl-2col');
-
-  document.getElementById('dbConsultaPlaceholder').style.display = 'none';
-  document.getElementById('dbConsultaResult').style.display = 'block';
-}
-
-function dbSwitchInner(idx) {
-  [0, 1, 2].forEach(i => {
-    document.getElementById(`dbITab${i}`).classList.toggle('active', i === idx);
-    document.getElementById(`dbIPanel${i}`).style.display = i === idx ? '' : 'none';
-  });
-  const sel = document.getElementById('dbInnerSelect');
-  if (sel) sel.value = idx;
-}
+/* ── Inicialización ────────────────────────────────────────────── */
+renderStep1Dropdowns();
+cargarFichasServidor();

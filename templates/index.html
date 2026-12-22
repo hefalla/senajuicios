@@ -3,395 +3,500 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Revisión de Juicios — Sofía Plus SENA</title>
+  <title>Revisión de Juicios Evaluativos — SENA</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Serif:wght@600&display=swap" rel="stylesheet">
-
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
 
-<!-- ── Header ─────────────────────────────────────────────────── -->
-<header>
-  <img src="{{ url_for('static', filename='Logo_SENA_Transparente.png') }}" class="logo-sena" alt="SENA">
-  <div>
-    <h1>Revisión de Juicios de Evaluación
-      <span class="sub">· Herramienta para instructores</span>
-    </h1>
-  </div>
-  <div class="header-spacer"></div>
-  <div class="carpeta-badge" id="carpetaBadge" style="cursor:pointer" onclick="abrirModalCarpeta()" title="Cambiar carpeta de trabajo">📂 Cargando carpeta…</div>
-  <button onclick="abrirModalCarpeta()" title="Configurar carpeta de descarga"
-          style="background:rgba(255,255,255,.15);border:none;color:#fff;padding:6px 10px;
-                 border-radius:6px;cursor:pointer;font-size:.8rem;margin-left:6px;
-                 transition:background .15s;"
-          onmouseover="this.style.background='rgba(255,255,255,.25)'"
-          onmouseout="this.style.background='rgba(255,255,255,.15)'">
-    ⚙ Carpeta
-  </button>
-</header>
+<div class="app-wrapper">
 
-<!-- ── Main ───────────────────────────────────────────────────── -->
-<main>
+  <!-- ── Encabezado institucional ──────────────────────────────── -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="header-brand">
+        <div class="logo-box">
+          <img src="{{ url_for('static', filename='Logo_SENA_Transparente.png') }}" alt="Logo institucional SENA">
+        </div>
+        <div class="brand-text">
+          <h1>Revisión de Juicios Evaluativos</h1>
+          <p class="brand-sub">Regional Quindío · Centro de Comercio y Turismo</p>
+        </div>
+      </div>
+    </div>
+  </header>
 
-  <!-- ─────── Panel izquierdo: formularios ─────────────────────── -->
-  <div class="tabs-wrapper">
-
-    <div class="tab-nav">
-      <button class="tab-btn active" onclick="switchTab(0)">
-        <span class="tab-icon">📥</span> Descargar Reporte de SofiaPlus
+  <!-- ── Flujo principal en 3 pasos ────────────────────────────── -->
+  <nav class="steps-nav" aria-label="Pasos del proceso">
+    <div class="steps-nav-inner">
+      <button type="button" class="step-tab active" id="step-descargar" onclick="setStep('descargar')">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span class="step-lbl-full">1. Descargar de Sofía</span>
+        <span class="step-lbl-short">1. Descargar</span>
       </button>
-      <button class="tab-btn" onclick="switchTab(1)">
-        <span class="tab-icon">📊</span> Dashboard Reporte
+      <button type="button" class="step-tab" id="step-analizar" onclick="setStep('analizar')">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        <span class="step-lbl-full">2. Analizar Ficha</span>
+        <span class="step-lbl-short">2. Analizar</span>
       </button>
-      <button class="tab-btn" onclick="switchTab(2)">
-        <span class="tab-icon">📄</span> Generar Informe
+      <button type="button" class="step-tab" id="step-informe" onclick="setStep('informe')">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        <span class="step-lbl-full">3. Informe y Listados</span>
+        <span class="step-lbl-short">3. Informe</span>
       </button>
     </div>
+  </nav>
 
-    <!-- Tab 1: Descargar ---------------------------------------- -->
-    <div class="tab-content active" id="tab0">
+  <!-- ── Contenido principal ───────────────────────────────────── -->
+  <main class="app-main">
 
-      <div class="form-section">
-        <div class="section-label">Credenciales Sofía Plus</div>
-        <div class="field-row">
-          <div class="field">
-            <label>Número de documento</label>
-            <input type="text" id="d_usuario" placeholder="Ej: 1234567890" autocomplete="username">
+    <!-- ===========================================================
+         PASO 1: DESCARGAR DE SOFIAPLUS / REPORTES DEL SERVIDOR
+         =========================================================== -->
+    <section id="view-descargar" class="step-section">
+      <div class="step1-grid">
+
+        <!-- Tarjeta principal: Descarga desde SofiaPlus -->
+        <div class="card card-soft">
+          <div class="card-head">
+            <h2>1. Descargar reporte actualizado de SofiaPlus</h2>
+            <p class="muted">Obtiene el último corte de juicios evaluativos directamente desde el portal para revisar cambios recientes.</p>
           </div>
-          <div class="field">
-            <label>Contraseña</label>
-            <input type="password" id="d_contrasena" placeholder="••••••••" autocomplete="current-password">
-          </div>
-        </div>
-      </div>
 
-      <div class="form-section">
-        <div class="section-label">Ficha</div>
-        <div class="field-row single">
-          <div class="field">
-            <label>Número de ficha</label>
-            <input type="text" id="d_ficha" placeholder="Ej: 2994282">
-          </div>
-        </div>
-      </div>
+          <div class="form-stack">
+            <div class="field-grid-2">
+              <div class="field">
+                <label for="d_usuario">Número de documento</label>
+                <input type="text" id="d_usuario" placeholder="Ej: 1094900123" autocomplete="username">
+              </div>
+              <div class="field">
+                <label for="d_contrasena">Contraseña SofiaPlus</label>
+                <input type="password" id="d_contrasena" placeholder="••••••••" autocomplete="current-password">
+              </div>
+            </div>
 
-      <div class="action-bar">
-        <span style="font-size:.78rem; color:var(--texto-suave);">
-          Descarga el reporte Excel de Sofía Plus
-        </span>
-        <button class="btn-run" id="btn_descargar" onclick="iniciarDescargar()">
-          <span class="btn-icon">📥</span> Descargar reporte
-        </button>
-      </div>
-    </div>
+            <!-- Campo Número de ficha con lista desplegable integrada -->
+            <div class="field dropdown-anchor" onclick="event.stopPropagation()">
+              <label for="d_ficha">Número de ficha</label>
+              <div class="combo-box">
+                <input
+                  type="text"
+                  id="d_ficha"
+                  placeholder="Seleccione de la lista o digite el número..."
+                  autocomplete="off"
+                  onfocus="openDlFichaDropdown()"
+                  oninput="filterDlFichaDropdown()"
+                >
+                <button type="button" class="combo-toggle" onclick="toggleDlFichaDropdown(event)" aria-label="Desplegar fichas registradas" title="Desplegar fichas registradas">
+                  <span id="dl-ficha-arrow" class="ic-wrap"></span>
+                </button>
+              </div>
+              <div id="dl-ficha-menu" class="dropdown-menu hidden"></div>
+            </div>
 
-    <!-- Tab 2: Dashboard ------------------------------------------ -->
-    <div class="tab-content" id="tab1">
-      <div class="form-section">
-        <div class="section-label">Ficha</div>
-        <div class="field-row single">
-          <div class="field">
-            <label>Número de ficha</label>
-            <input type="text" id="db_ficha" placeholder="Ej: 2994282">
-          </div>
-        </div>
-      </div>
-      <div class="action-bar">
-        <span style="font-size:.78rem; color:var(--texto-suave);">Requiere reporte ya descargado</span>
-        <button class="btn-run" id="btn_dashboard" onclick="cargarDashboard()">
-          <span class="btn-icon">📊</span> Ver dashboard
-        </button>
-      </div>
-
-      <div class="hint" style="margin:.75rem 0 0;">— o, si lo prefieres —</div>
-
-      <div class="form-section">
-        <div class="section-label">Subir archivo del reporte</div>
-        <div class="hint">Si ya tienes el reporte descargado en tu equipo, súbelo aquí directamente sin necesidad de volver a descargarlo (.xls / .xlsx).</div>
-        <input type="file" id="db_archivo" accept=".xls,.xlsx" style="display:none" onchange="subirYcargarDashboard()">
-      </div>
-      <div class="action-bar">
-        <span style="font-size:.78rem; color:var(--texto-suave);" id="db_upload_status"></span>
-        <button class="btn-run" id="btn_dashboard_subir" onclick="seleccionarYSubirArchivo()">
-          <span class="btn-icon">⬆</span> Subir y ver dashboard
-        </button>
-      </div>
-    </div>
-
-    <!-- Tab 3: Generar Informe -------------------------------------- -->
-    <div class="tab-content" id="tab2">
-
-      <div class="form-section">
-        <div class="section-label">Ficha</div>
-        <div class="field-row single">
-          <div class="field">
-            <label>Número de ficha</label>
-            <input type="text" id="c_ficha" placeholder="Ej: 2994282">
+            <button type="button" class="btn btn-primary btn-full" id="btn_descargar" onclick="iniciarDescargar()">
+              <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Descargar reporte y abrir análisis</span>
+            </button>
           </div>
         </div>
-      </div>
 
-      <div class="form-section">
-        <div class="section-label">Filtrar aprendiz (opcional)</div>
-        <div class="field-row">
-          <div class="field">
-            <label>Nombres</label>
-            <input type="text" id="c_nombre" placeholder="Ej: Santiago">
+        <!-- Tarjeta secundaria: Reportes previamente descargados en el servidor -->
+        <div class="card server-panel">
+          <div class="server-panel-top">
+            <h3 class="card-title">Reportes almacenados en el servidor</h3>
+
+            <div class="alert-box alert-warn">
+              <svg class="ic ic-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              <div>
+                Estos reportes fueron descargados previamente. <strong>Se recomienda verificar la fecha y hora de descarga</strong> antes de consultarlos.
+              </div>
+            </div>
+
+            <div class="field dropdown-anchor" onclick="event.stopPropagation()">
+              <label>Ficha disponible en el servidor</label>
+              <button type="button" class="picker-btn" id="srv-ficha-btn" onclick="toggleServerFichaDropdown(event)">
+                <div id="srv-ficha-selected" class="picker-selected">
+                  <span class="muted">Cargando fichas del servidor...</span>
+                </div>
+                <span id="srv-ficha-arrow" class="picker-arrow"></span>
+              </button>
+              <div id="srv-ficha-menu" class="dropdown-menu hidden"></div>
+            </div>
+
+            <button type="button" class="btn btn-outline-primary btn-full" id="btn_dashboard" onclick="consultarFichaServidor()">
+              <span>Consultar reporte seleccionado</span>
+              <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+            </button>
           </div>
-          <div class="field">
-            <label>Apellidos</label>
-            <input type="text" id="c_apellido" placeholder="Ej: Gañan">
-          </div>
-        </div>
-        <div class="hint">Dejar vacío para generar informe de toda la ficha</div>
-      </div>
 
-      <div class="form-section">
-        <div class="section-label">Tipo de informe</div>
-        <div class="radio-group">
-          <label><input type="radio" name="c_tipo" value="consolidado" checked> Consolidado (un PDF)</label>
-          <label><input type="radio" name="c_tipo" value="independiente"> Independiente (un PDF por aprendiz)</label>
-        </div>
-      </div>
-
-      <div class="form-section">
-        <div class="check-group">
-          <label>
-            <input type="checkbox" id="c_activos">
-            Solo aprendices activos (En Formación / Condicionado)
-          </label>
-        </div>
-      </div>
-
-      <div class="action-bar">
-        <span style="font-size:.78rem; color:var(--texto-suave);">
-          Requiere reporte ya descargado
-        </span>
-        <button class="btn-run" id="btn_consultar" onclick="iniciarConsultar()">
-          <span class="btn-icon">📄</span> Generar informe
-        </button>
-      </div>
-    </div>
-
-  </div><!-- /tabs-wrapper -->
-
-  <!-- ─────── Panel derecho: progreso ──────────────────────────── -->
-  <div class="panel-right">
-
-    <!-- Tarjeta de progreso -->
-    <div class="progress-card">
-      <div class="progress-header">
-        <h2 id="progressTitle">En espera</h2>
-        <span class="status-pill idle" id="statusPill">IDLE</span>
-        <div class="spinner hidden" id="spinner"></div>
-      </div>
-
-      <div class="steps-list" id="stepsList">
-        <div class="empty-state">
-          Inicia un proceso para ver el progreso aquí
-        </div>
-      </div>
-
-      <!-- Resultado -->
-      <div class="result-banner" id="resultBanner">
-        <span class="result-icon" id="resultIcon"></span>
-        <span class="result-msg" id="resultMsg"></span>
-      </div>
-
-      <!-- Botón descargar -->
-      <a class="btn-download" id="btnDownload" href="#" download>
-        ⬇ Descargar informe
-      </a>
-    </div>
-
-    <!-- Log terminal -->
-    <div class="log-card">
-      <div class="log-header">
-        <span>▌ REGISTRO DE ACTIVIDAD</span>
-        <button class="btn-log-clear" onclick="clearLog()">limpiar</button>
-      </div>
-      <div class="log-body" id="logBody">
-        <span class="log-line" style="color:rgba(255,255,255,.2); font-style:italic;">
-          El registro aparecerá aquí durante la ejecución…
-        </span>
-      </div>
-    </div>
-
-  </div><!-- /panel-right -->
-
-<!-- ── Panel Dashboard (ocupa ancho completo) ────────────────── -->
-<div id="dashboardPanel" style="display:none; grid-column:1/-1; margin-top:1rem;">
-
-  <div id="dbHeader" class="db-header">
-    <div class="db-header-titulo" id="dbTitulo">—</div>
-    <div class="db-header-subtitulo" id="dbSubtitulo">—</div>
-  </div>
-
-  <div class="db-metrics" id="dbMetrics">
-    <div class="db-mc"><p class="db-lbl">Total aprendices</p><p class="db-val" id="dbTotalAp">—</p></div>
-    <div class="db-mc"><p class="db-lbl">Aprendices activos</p><p class="db-val" style="color:#185FA5" id="dbActivos">—</p></div>
-    <div class="db-mc"><p class="db-lbl">RA no aprobados</p><p class="db-val" style="color:#e24b4a" id="dbRaNoAprob">—</p></div>
-    <div class="db-mc"><p class="db-lbl">Competencias sin evaluar</p><p class="db-val" style="color:#ba7517" id="dbCompSinEvaluar">—</p></div>
-  </div>
-
-  <div class="db-charts-row">
-    <div class="db-card">
-      <p class="db-card-title">Estado de aprendices</p>
-      <div id="dbLegEstados" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;font-size:11px;color:var(--texto-suave);"></div>
-      <div style="position:relative;height:200px;"><canvas id="dbChartEstados" role="img" aria-label="Distribución de estados de aprendices"></canvas></div>
-    </div>
-    <div class="db-card">
-      <p class="db-card-title">Distribución de juicios</p>
-      <div id="dbLegJuicios" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;font-size:11px;color:var(--texto-suave);"></div>
-      <div style="position:relative;height:200px;"><canvas id="dbChartJuicios" role="img" aria-label="Distribución de juicios evaluativos"></canvas></div>
-    </div>
-  </div>
-
-
-  <div class="db-card">
-    <!-- Pestañas internas — desktop -->
-    <div class="db-inner-tabs-nav">
-      <button class="db-inner-tab active" id="dbITab0" onclick="dbSwitchInner(0)">Últimos instructores que evaluaron</button>
-      <button class="db-inner-tab" id="dbITab1" onclick="dbSwitchInner(1)">Avance por aprendiz</button>
-      <button class="db-inner-tab" id="dbITab2" onclick="dbSwitchInner(2)">Consulta por RAP</button>
-    </div>
-    <!-- Selector desplegable — móvil -->
-    <select class="db-inner-tabs-select" id="dbInnerSelect" onchange="dbSwitchInner(parseInt(this.value))">
-      <option value="0">Últimos instructores que evaluaron</option>
-      <option value="1">Avance por aprendiz</option>
-      <option value="2">Consulta por RAP</option>
-    </select>
-
-    <!-- Panel 0: Funcionarios -->
-    <div id="dbIPanel0">
-      <div id="dbFuncionarios"></div>
-    </div>
-
-    <!-- Panel 1: Avance por aprendiz -->
-    <div id="dbIPanel1" style="display:none;">
-      <div class="db-filtros-wrap" id="dbFiltros" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:.75rem;"></div>
-      <table style="width:100%;font-size:12px;border-collapse:collapse;table-layout:fixed;">
-        <thead>
-          <tr>
-            <th style="width:30%;text-align:left;font-size:11px;font-weight:500;color:var(--texto-suave);border-bottom:1px solid var(--borde);padding:6px 8px;">Aprendiz</th>
-            <th style="width:15%;text-align:left;font-size:11px;font-weight:500;color:var(--texto-suave);border-bottom:1px solid var(--borde);padding:6px 8px;">Estado</th>
-            <th style="width:8%;text-align:right;font-size:11px;font-weight:500;color:var(--texto-suave);border-bottom:1px solid var(--borde);padding:6px 8px;">Total</th>
-            <th style="width:9%;text-align:right;font-size:11px;font-weight:500;color:var(--texto-suave);border-bottom:1px solid var(--borde);padding:6px 8px;">Aprob.</th>
-            <th style="width:10%;text-align:right;font-size:11px;font-weight:500;color:var(--texto-suave);border-bottom:1px solid var(--borde);padding:6px 8px;">No aprob.</th>
-            <th style="width:28%;font-size:11px;font-weight:500;color:var(--texto-suave);border-bottom:1px solid var(--borde);padding:6px 8px;">Progreso</th>
-          </tr>
-        </thead>
-        <tbody id="dbTbody"></tbody>
-      </table>
-    </div>
-
-    <!-- Panel 2: Consulta por RAP -->
-    <div id="dbIPanel2" style="display:none;">
-      <div class="db-rap-controls">
-        <div class="db-rap-toggle">
-          <label class="db-rap-label">Aprendices</label>
-          <div class="db-rap-toggle-btns">
-            <button class="db-tog-btn db-tog-todos" id="dbTogTodos" onclick="dbSetToggle('todos')">Todos</button>
-            <button class="db-tog-btn" id="dbTogActivos" onclick="dbSetToggle('activos')">Solo activos</button>
+          <div class="server-panel-bottom">
+            <input type="file" id="db_archivo" accept=".xls,.xlsx" class="hidden" onchange="subirYcargarDashboard()">
+            <button type="button" class="btn btn-dashed btn-full" id="btn_dashboard_subir" onclick="seleccionarYSubirArchivo()">
+              <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Cargar archivo .xls / .xlsx desde el equipo</span>
+            </button>
+            <div id="db_upload_status" class="upload-status"></div>
           </div>
         </div>
-        <div class="db-rap-field">
-          <label class="db-rap-label">Competencia</label>
-          <select id="dbSelComp" onchange="dbOnCompChange()" disabled>
-            <option value="">— Carga el dashboard primero —</option>
-          </select>
-        </div>
-        <div class="db-rap-field">
-          <label class="db-rap-label">Resultado de aprendizaje</label>
-          <select id="dbSelRA" onchange="dbRenderConsulta()" disabled>
-            <option value="">— Selecciona primero una competencia —</option>
-          </select>
-        </div>
+
+      </div>
+    </section>
+
+    <!-- ===========================================================
+         PASO 2: ANÁLISIS DE LA FICHA
+         =========================================================== -->
+    <section id="view-analizar" class="step-section hidden">
+
+      <!-- Estado vacío cuando no hay ficha cargada -->
+      <div id="analizar-empty" class="card card-soft empty-card">
+        <h3>No hay una ficha cargada en este momento</h3>
+        <p class="muted">Descarga un reporte actualizado desde SofiaPlus o selecciona uno previamente guardado en el servidor para iniciar el análisis.</p>
+        <button type="button" class="btn btn-primary" onclick="setStep('descargar')">Ir al Paso 1: Cargar ficha</button>
       </div>
 
-      <div id="dbConsultaResult" style="display:none;">
-        <div class="db-consulta-metrics">
-          <div class="db-mc"><p class="db-lbl">Evaluados</p><p class="db-val" id="dbCmEval">—</p></div>
-          <div class="db-mc"><p class="db-lbl">Aprobados</p><p class="db-val" style="color:#1d9e75" id="dbCmAprob">—</p></div>
-          <div class="db-mc"><p class="db-lbl">No aprobados</p><p class="db-val" style="color:#e24b4a" id="dbCmNoAprob">—</p></div>
-          <div class="db-mc"><p class="db-lbl">Sin evaluar</p><p class="db-val" style="color:#ba7517" id="dbCmSinEval">—</p></div>
+      <!-- Contenido del Dashboard cuando hay ficha activa -->
+      <div id="analizar-content" class="hidden stack-md">
+
+        <!-- Tira contextual de ficha activa -->
+        <div class="ficha-banner">
+          <div class="ficha-banner-row">
+            <div class="ficha-banner-info">
+              <div class="ficha-banner-title" id="an-ficha-title">Ficha —</div>
+              <div class="ficha-banner-meta" id="an-ficha-meta">—</div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="setStep('descargar')">
+              <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+              <span>Actualizar corte</span>
+            </button>
+          </div>
         </div>
 
-        <p style="font-size:12px;font-weight:500;color:var(--texto);margin-bottom:.5rem;">Aprendices evaluados</p>
-        <table style="width:100%;font-size:12px;border-collapse:collapse;table-layout:fixed;margin-bottom:1rem;">
-          <thead><tr>
-            <th style="width:28%;text-align:left;font-size:11px;font-weight:500;color:var(--texto-suave);border-bottom:1px solid var(--borde);padding:6px 8px;">Aprendiz</th>
-            <th style="width:16%;text-align:left;font-size:11px;font-weight:500;color:var(--texto-suave);border-bottom:1px solid var(--borde);padding:6px 8px;">Estado</th>
-            <th style="width:14%;text-align:left;font-size:11px;font-weight:500;color:var(--texto-suave);border-bottom:1px solid var(--borde);padding:6px 8px;">Juicio</th>
-            <th style="width:26%;text-align:left;font-size:11px;font-weight:500;color:var(--texto-suave);border-bottom:1px solid var(--borde);padding:6px 8px;">Instructor</th>
-            <th style="width:16%;text-align:left;font-size:11px;font-weight:500;color:var(--texto-suave);border-bottom:1px solid var(--borde);padding:6px 8px;">Fecha</th>
-          </tr></thead>
-          <tbody id="dbCmTbEval"></tbody>
-        </table>
+        <!-- Selector segmentado de vistas internas -->
+        <div class="segmented-bar" role="tablist">
+          <button type="button" class="seg-btn active" id="sv-btn-resumen" onclick="setSubView('resumen')">
+            <svg class="ic-sm seg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+            <span>Resumen</span>
+          </button>
+          <button type="button" class="seg-btn" id="sv-btn-aprendices" onclick="setSubView('aprendices')">
+            <svg class="ic-sm seg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span>Aprendices</span>
+          </button>
+          <button type="button" class="seg-btn" id="sv-btn-raps" onclick="setSubView('raps')">
+            <svg class="ic-sm seg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            <span class="seg-lbl-full">Por Competencia / RAP</span>
+            <span class="seg-lbl-short">Por RAP</span>
+          </button>
+          <button type="button" class="seg-btn" id="sv-btn-actividad" onclick="setSubView('actividad')">
+            <svg class="ic-sm seg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span>Actividad</span>
+          </button>
+        </div>
 
-        <p style="font-size:12px;font-weight:500;color:var(--texto);margin-bottom:.5rem;">Sin evaluar</p>
-        <table style="width:100%;font-size:12px;border-collapse:collapse;table-layout:fixed;margin-bottom:1rem;">
-          <thead><tr>
-            <th style="width:50%;text-align:left;font-size:11px;font-weight:500;color:var(--texto-suave);border-bottom:1px solid var(--borde);padding:6px 8px;">Aprendiz</th>
-            <th style="width:50%;text-align:left;font-size:11px;font-weight:500;color:var(--texto-suave);border-bottom:1px solid var(--borde);padding:6px 8px;">Estado</th>
-          </tr></thead>
-          <tbody id="dbCmTbSinEval"></tbody>
-        </table>
+        <!-- ── Sub-vista 2A: Resumen ejecutivo ── -->
+        <div id="sv-resumen" class="stack-sm">
+          <div class="card card-soft pace-card">
+            <div class="pace-head">
+              <div>
+                <div class="eyebrow-muted">Ritmo actual del grupo en formación</div>
+                <div class="pace-title" id="res-pace-title">—</div>
+              </div>
+              <button type="button" class="link-btn" onclick="document.getElementById('info-criterio').classList.toggle('hidden')">
+                Criterio de cálculo
+              </button>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="res-pace-bar" style="width:0%"></div>
+            </div>
+            <div id="info-criterio" class="info-callout hidden">
+              Se define como línea base del grupo todo resultado de aprendizaje evaluado en al menos el <strong id="res-umbral-lbl">70 %</strong> de los aprendices activos (<em>En formación</em> o <em>Condicionado</em>). Sobre ese conjunto se identifican resultados pendientes de nivelación y resultados adelantados.
+            </div>
+          </div>
+
+          <!-- 4 Tarjetas enfocadas -->
+          <div class="summary-grid">
+            <button type="button" class="summary-card card-warn" onclick="filterAprendicesTo('atrasados')">
+              <div class="summary-card-top">
+                <span class="pill pill-warn"><span class="dot"></span>Por nivelar</span>
+                <span class="summary-link text-warn">Revisar</span>
+              </div>
+              <div class="summary-value" id="res-atrasados-val">—</div>
+              <p class="summary-desc" id="res-atrasados-desc">Aprendices activos con resultados pendientes frente al grupo.</p>
+            </button>
+
+            <button type="button" class="summary-card card-err" onclick="openNoAprobModal()">
+              <div class="summary-card-top">
+                <span class="pill pill-err"><span class="dot"></span>Atención prioritaria</span>
+                <span class="summary-link text-err">Ver detalle</span>
+              </div>
+              <div class="summary-value" id="res-noaprob-val">—</div>
+              <p class="summary-desc" id="res-noaprob-desc">Juicios registrados como No Aprobado en el reporte.</p>
+            </button>
+
+            <button type="button" class="summary-card card-info" onclick="filterAprendicesTo('adelantados')">
+              <div class="summary-card-top">
+                <span class="pill pill-info"><span class="dot"></span>Adelantados</span>
+                <span class="summary-link text-info">Consultar</span>
+              </div>
+              <div class="summary-value" id="res-adelantados-val">—</div>
+              <p class="summary-desc">Aprendices con resultados evaluados por encima de la línea base.</p>
+            </button>
+
+            <button type="button" class="summary-card card-soft matricula-card" onclick="filterAprendicesTo('inactivos')">
+              <svg viewBox="0 0 96 96" class="mini-donut" aria-hidden="true">
+                <circle cx="48" cy="48" r="34" fill="none" stroke="var(--borde)" stroke-width="12" />
+                <circle id="res-donut-arc" cx="48" cy="48" r="34" fill="none" stroke="var(--primario)" stroke-width="12" stroke-dasharray="0 213.6" transform="rotate(-90 48 48)" />
+                <text id="res-donut-text" x="48" y="52" text-anchor="middle" fill="var(--texto)" font-size="14" font-weight="700">—</text>
+              </svg>
+              <div class="matricula-body">
+                <div class="summary-card-top">
+                  <span class="matricula-title">Estado de matrícula</span>
+                  <span class="summary-link text-info">Inactivos</span>
+                </div>
+                <div class="summary-desc" id="res-matricula-desc">—</div>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <!-- ── Sub-vista 2B: Aprendices ── -->
+        <div id="sv-aprendices" class="hidden stack-sm">
+          <div class="toolbar-grid">
+            <div class="search-wrap">
+              <svg class="ic search-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="text" id="ap-search" oninput="renderAprendices()" placeholder="Buscar aprendiz por nombre o documento...">
+            </div>
+            <select id="ap-sort" onchange="renderAprendices()">
+              <option value="prioridad">Ordenar: Por nivelar primero</option>
+              <option value="adelantados">Ordenar: Adelantados primero</option>
+              <option value="menor">Ordenar: Menor avance primero</option>
+              <option value="nombre">Ordenar: Alfabético (A–Z)</option>
+            </select>
+          </div>
+
+          <div id="ap-chips" class="chips-row"></div>
+          <div id="ap-list"></div>
+        </div>
+
+        <!-- ── Sub-vista 2C: Por Competencia y Resultado ── -->
+        <div id="sv-raps" class="hidden stack-sm">
+          <div class="rap-top-row">
+            <div class="stack-xs">
+              <div class="field-label-sm">Filtrar competencias por estado:</div>
+              <div id="comp-quick-filter" class="chips-row"></div>
+            </div>
+            <div class="stack-xs">
+              <div class="field-label-sm">Población consultada:</div>
+              <div class="toggle-group">
+                <button type="button" class="tog-btn active" id="rap-tog-activos" onclick="setRapModo('activos')">Solo activos</button>
+                <button type="button" class="tog-btn" id="rap-tog-todos" onclick="setRapModo('todos')">Todos</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="stack-xs dropdown-anchor" onclick="event.stopPropagation()">
+            <label class="step-label">
+              <span class="step-num">1</span>
+              <span>Seleccione la competencia</span>
+            </label>
+            <button type="button" class="picker-btn picker-primary" id="comp-picker-btn" onclick="toggleCompDropdown(event)">
+              <div id="comp-picker-selected" class="picker-selected">Cargando competencias...</div>
+              <span id="comp-picker-arrow" class="picker-arrow"></span>
+            </button>
+            <div id="comp-dropdown-menu" class="dropdown-menu dropdown-menu-tall hidden"></div>
+          </div>
+
+          <div class="stack-xs">
+            <label class="step-label">
+              <span class="step-num">2</span>
+              <span>Seleccione el resultado de aprendizaje</span>
+            </label>
+            <div id="rap-cards-selector" class="stack-xs"></div>
+          </div>
+
+          <div id="rap-detail-panel" class="card card-soft stack-sm"></div>
+        </div>
+
+        <!-- ── Sub-vista 2D: Actividad reciente ── -->
+        <div id="sv-actividad" class="hidden stack-sm">
+          <div id="actividad-list" class="stack-xs"></div>
+        </div>
+
       </div>
+    </section>
 
-      <div id="dbConsultaPlaceholder" style="font-size:12px;color:var(--texto-suave);padding:.75rem 0;text-align:center;">
-        Carga el dashboard para habilitar esta consulta
+    <!-- ===========================================================
+         PASO 3: GENERAR INFORME PDF Y LISTADOS DE COPIADO
+         =========================================================== -->
+    <section id="view-informe" class="step-section hidden">
+      <div class="informe-grid">
+
+        <!-- Generación oficial de PDF (Consolidado o Independientes en ZIP) -->
+        <div class="card card-soft">
+          <div class="card-head">
+            <h2>3. Generar informe en PDF</h2>
+            <p class="muted">Genera el documento formal a partir del reporte guardado en el servidor para la ficha indicada.</p>
+          </div>
+
+          <div class="form-stack">
+            <div class="field">
+              <label for="c_ficha">Número de ficha</label>
+              <input type="text" id="c_ficha" placeholder="Ej: 3292136" class="font-mono">
+            </div>
+
+            <div class="field-grid-2">
+              <div class="field">
+                <label for="c_nombre">Nombres del aprendiz (opcional)</label>
+                <input type="text" id="c_nombre" placeholder="Dejar vacío para toda la ficha">
+              </div>
+              <div class="field">
+                <label for="c_apellido">Apellidos del aprendiz (opcional)</label>
+                <input type="text" id="c_apellido" placeholder="Dejar vacío para toda la ficha">
+              </div>
+            </div>
+
+            <div class="field">
+              <label>Tipo de informe</label>
+              <div class="radio-row">
+                <label class="choice-item"><input type="radio" name="c_tipo" value="consolidado" checked> Consolidado (un solo PDF)</label>
+                <label class="choice-item"><input type="radio" name="c_tipo" value="independiente"> Independiente (ZIP con un PDF por aprendiz)</label>
+              </div>
+            </div>
+
+            <label class="choice-item">
+              <input type="checkbox" id="c_activos" checked>
+              <span>Solo aprendices activos (En formación / Condicionado)</span>
+            </label>
+
+            <button type="button" class="btn btn-primary btn-full" id="btn_consultar" onclick="iniciarConsultar()">
+              <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 18 15 15"/></svg>
+              <span>Generar informe PDF</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Listados rápidos para portapapeles (si hay ficha analizada) -->
+        <div class="card stack-sm">
+          <div class="card-head">
+            <h3 class="card-title">Listados rápidos para gestión</h3>
+            <p class="muted" id="inf-quick-sub">Carga una ficha en el Paso 2 para habilitar el copiado rápido de listados en formato institucional.</p>
+          </div>
+
+          <button type="button" class="action-card" id="btn-copy-nivelar" onclick="copyActaNivelacion()">
+            <div class="action-card-left">
+              <span class="action-ic-box">
+                <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              </span>
+              <div>
+                <div class="action-card-title">Copiar aprendices por nivelar</div>
+                <div class="action-card-sub">Nombre, documento y resultados pendientes frente al 70 % del grupo.</div>
+              </div>
+            </div>
+            <span class="action-card-cta">Copiar</span>
+          </button>
+
+          <button type="button" class="action-card" id="btn-copy-noaprob" onclick="copyAllNoAprob()">
+            <div class="action-card-left">
+              <span class="action-ic-box text-err">
+                <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              </span>
+              <div>
+                <div class="action-card-title">Copiar resultados No Aprobados</div>
+                <div class="action-card-sub">Formato listo para comité de evaluación o plan de mejoramiento.</div>
+              </div>
+            </div>
+            <span class="action-card-cta">Copiar</span>
+          </button>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ===========================================================
+         PANEL DE PROGRESO SSE EN TIEMPO REAL (Visible al ejecutar descarga o PDF)
+         =========================================================== -->
+    <section id="executionPanel" class="exec-panel hidden">
+      <div class="card">
+        <div class="exec-head">
+          <div class="exec-head-left">
+            <div class="spinner hidden" id="spinner"></div>
+            <h3 id="progressTitle">Proceso en ejecución</h3>
+          </div>
+          <div class="exec-head-right">
+            <span class="status-pill idle" id="statusPill">EN ESPERA</span>
+            <button type="button" class="btn-icon-close" onclick="cerrarPanelEjecucion()" aria-label="Ocultar panel de progreso" title="Ocultar">
+              <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="steps-list" id="stepsList"></div>
+
+        <div class="result-banner hidden" id="resultBanner">
+          <span id="resultIcon" class="ic-wrap"></span>
+          <span id="resultMsg"></span>
+        </div>
+
+        <div class="exec-actions">
+          <a class="btn btn-primary hidden" id="btnDownload" href="#" download>Descargar archivo</a>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="toggleLogBox()">
+            <span id="btnToggleLogLbl">Ver registro técnico</span>
+          </button>
+        </div>
+
+        <div class="log-box hidden" id="logBox">
+          <div class="log-box-head">
+            <span>Registro de actividad</span>
+            <button type="button" class="link-btn" onclick="clearLog()">Limpiar</button>
+          </div>
+          <div class="log-body" id="logBody"></div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ── Pie de página institucional ───────────────────────────── -->
+  <footer class="app-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <img src="{{ url_for('static', filename='Logo_SENA_Transparente.png') }}" alt="SENA" class="footer-logo">
+        <div class="footer-brand-text">
+          <div class="footer-org">Servicio Nacional de Aprendizaje — SENA</div>
+          <div>Regional Quindío · Centro de Comercio y Turismo</div>
+        </div>
+      </div>
+      <div class="footer-credits">
+        <div>Desarrollado por <span class="footer-author">Henry A. Falla Ortiz - Instructor de Software</span></div>
+        <div>Herramienta de apoyo a la gestión académica de instructores · 2026</div>
       </div>
     </div>
-  </div>
+  </footer>
 
-</div><!-- /dashboardPanel -->
+</div>
 
-</main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
-<script src="{{ url_for('static', filename='dashboard.js') }}"></script>
-
-<!-- ── Modal configuración de carpeta ───────────────────────────── -->
-<div class="modal-overlay" id="modalCarpeta" onclick="cerrarModalSiOverlay(event)">
-  <div class="modal">
+<!-- ── Modal universal de detalle ──────────────────────────────── -->
+<div id="appModal" class="modal-backdrop hidden" onclick="if(event.target.id==='appModal') closeModal()">
+  <div class="modal-dialog" onclick="event.stopPropagation()">
     <div class="modal-head">
-      <h3>📂 Carpeta de trabajo</h3>
-      <button class="btn-modal-close" onclick="cerrarModalCarpeta()">×</button>
-    </div>
-    <div class="modal-body">
-      <div class="section-label" style="margin-bottom:8px;">Carpeta actual</div>
-      <div class="carpeta-actual-display" id="carpetaActualDisplay">—</div>
-
-      <div class="modal-msg" id="modalMsg"></div>
-
-      <div class="section-label" style="margin-bottom:8px;">Navegar y seleccionar</div>
-
-      <div class="modal-input-row">
-        <input type="text" id="explorerInput" placeholder="Escribe o pega una ruta…"
-               onkeydown="if(event.key==='Enter') explorarRuta()">
-        <button class="btn-go" onclick="explorarRuta()">Ir</button>
+      <div class="modal-head-text">
+        <div id="mEyebrow" class="modal-eyebrow"></div>
+        <h3 id="mTitle" class="modal-title"></h3>
+        <p id="mSub" class="modal-sub"></p>
       </div>
-
-      <div class="explorer">
-        <div class="explorer-bar" id="explorerBar">—</div>
-        <div class="explorer-list" id="explorerList">
-          <div class="explorer-loading">Cargando…</div>
-        </div>
-      </div>
-
-      <div style="font-size:.75rem;color:var(--texto-suave);">
-        💡 Haz doble clic en una carpeta para entrar, o clic simple para seleccionarla como destino.
-      </div>
-    </div>
-    <div class="modal-footer">
-      <button class="btn-secondary" onclick="cerrarModalCarpeta()">Cancelar</button>
-      <button class="btn-primary" id="btnGuardarCarpeta" onclick="guardarCarpeta()">
-        Guardar carpeta
+      <button type="button" class="btn-icon-close" onclick="closeModal()" aria-label="Cerrar">
+        <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
+    <div id="mBody" class="modal-body"></div>
+    <div id="mFooter" class="modal-footer"></div>
   </div>
 </div>
 
+<!-- ── Toast de notificaciones ─────────────────────────────────── -->
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+<script src="{{ url_for('static', filename='dashboard.js') }}"></script>
 </body>
 </html>
