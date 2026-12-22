@@ -1080,9 +1080,9 @@ function openAprendizModal(doc) {
     `;
   }
 
-  let footer = '';
+  let footer = `<button type="button" class="btn btn-primary btn-sm" onclick="generarPdfAprendizDesdeModal('${esc(a.doc)}')">${SVG.download}<span>Generar PDF del aprendiz</span></button>`;
   if (miss > 0 || ahead > 0 || (a.no_aprobados_detalle || []).length > 0) {
-    footer += `<button type="button" class="btn btn-primary btn-sm" onclick="copyAprendiz('${esc(a.doc)}')">${SVG.copy}<span>Copiar resultados</span></button>`;
+    footer += `<button type="button" class="btn btn-outline-primary btn-sm" onclick="copyAprendiz('${esc(a.doc)}')">${SVG.copy}<span>Copiar resultados</span></button>`;
   }
   footer += `<button type="button" class="btn btn-secondary btn-sm" onclick="closeModal()">Cerrar</button>`;
 
@@ -1093,6 +1093,28 @@ function openAprendizModal(doc) {
     body,
     footer
   );
+}
+
+function generarPdfAprendizDesdeModal(doc) {
+  const a = (state.dbData?.aprendices || []).find(x => x.doc === doc);
+  const ficha = state.fichaActiva;
+  if (!a || !ficha) return;
+
+  closeModal();
+
+  // Sincronizar Paso 3 con este aprendiz por si desea volver a consultarlo
+  const sel = document.getElementById('inf-select-aprendiz');
+  if (sel) sel.value = a.doc;
+  setInformeAlcance('aprendiz');
+
+  if (!prepararPanelEjecucion(`Generando PDF individual · ${a.nombre}`, 'consultar', ficha)) return;
+  iniciarTarea('/api/consultar', {
+    numero_ficha: ficha,
+    alcance: 'aprendiz',
+    doc_aprendiz: a.doc,
+    tipo: 'consolidado',
+    solo_activos: false
+  });
 }
 
 function copyAprendiz(doc) {
