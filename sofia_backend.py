@@ -1811,59 +1811,217 @@ def buscar_excel_ficha(numero_ficha: str) -> Optional[str]:
 # la VM el reloj suele estar en UTC en vez de en hora de Colombia — lo que
 # hacía que la hora mostrada saliera 5 horas adelantada.
 _TZ_COLOMBIA = timezone(timedelta(hours=-5))
+UMBRAL_LINEA_BASE_GRUPO = 0.70  # 70 % de aprendices activos para definir el ritmo del grupo
+_META_CACHE: dict[tuple[str, float], dict] = {}
+
+
+def _limpiar_doc(val) -> str:
+    s = str(val).strip()
+    if s.endswith(".0"):
+        s = s[:-2]
+    return s
+
+
+def _limpiar_texto_catalogo(s) -> str:
+    txt = _re.sub(r"^\d+\s*-\s*", "", str(s)).strip()
+    if not txt:
+        return "—"
+    return txt[0].upper() + txt[1:].lower() if txt.isupper() else txt
+
+
+def _limpiar_funcionario_nombre(s) -> str:
+    txt = _re.sub(r"^(CC|TI|CE|PEP|PPT)\s+\d+\s+-\s+", "", str(s), flags=_re.IGNORECASE).strip()
+    if not txt or txt in ("-", "nan", "None"):
+        return "—"
+    return txt.title()
+
+
+def _fecha_y_hora_archivo(ruta: str) -> tuple[str, str, float]:
+    """Devuelve (fecha_dd_mm_yyyy, hora_12h, mtime) en hora local de Colombia."""
+    try:
+        mtime = os.path.getmtime(ruta)
+        dt_utc = datetime.fromtimestamp(mtime, tz=timezone.utc)
+        dt = dt_utc.astimezone(_TZ_COLOMBIA)
+        fecha = dt.strftime("%d/%m/%Y")
+        hora12 = dt.strftime("%I:%M").lstrip("0") or "12:00"
+        sufijo = "a. m." if dt.hour < 12 else "p. m."
+        return fecha, f"{hora12} {sufijo}", mtime
+    except Exception:
+        return "—", "—", 0.0
 
 
 def _hora_guardado_archivo(ruta: str) -> str:
     """Hora local de Colombia en la que el archivo del reporte quedó
-    guardado en disco (ya sea porque el bot lo descargó o porque el
-    usuario lo subió manualmente), en formato 12h, ej. '10:32 a. m.'."""
+    guardado en disco, en formato 12h, ej. '10:32 a. m.'."""
+    _, hora, _ = _fecha_y_hora_archivo(ruta)
+    return hora
+
+
+def _leer_metadatos_excel(ruta_excel: str) -> dict:
+    """Lee las primeras 12 filas de metadatos de un reporte SofiaPlus (.xls o .xlsx)."""
+    fecha_desc, hora_desc, mtime = _fecha_y_hora_archivo(ruta_excel)
+    cache_key = (ruta_excel, mtime)
+    if cache_key in _META_CACHE:
+        return dict(_META_CACHE[cache_key])
+
+    meta_raw: dict[str, str] = {}
+    ext = os.path.splitext(ruta_excel)[1].lower()
+    datemode = 0
+    usado_xlrd = False
+
+    if ext == ".xls":
+        try:
+            import xlrd as _xlrd
+            wb = _xlrd.open_workbook(ruta_excel)
+            ws = wb.sheet_by_index(0)
+            datemode = wb.datemode
+            usado_xlrd = True
+            for i in range(min(12, ws.nrows)):
+                k = str(ws.cell_value(i, 0)).strip() if ws.ncols > 0 else ""
+                v = ws.cell_value(i, 2) if ws.ncols > 2 else ""
+                if k:
+                    meta_raw[k] = v
+        except Exception:
+            meta_raw = {}
+
+    if not meta_raw:
+        try:
+            import openpyxl as _openpyxl
+            wb = _openpyxl.load_workbook(ruta_excel, read_only=True, data_only=True)
+            ws = wb.active
+            for i, row in enumerate(ws.iter_rows(min_row=1, max_row=12, values_only=True)):
+                if not row:
+                    continue
+                k = str(row[0]).strip() if len(row) > 0 and row[0] is not None else ""
+                v = row[2] if len(row) > 2 and row[2] is not None else ""
+                if k:
+                    meta_raw[k] = v
+            wb.close()
+        except Exception:
+            pass
+
+    def _meta(key: str, default: str = "—") -> str:
+        val = meta_raw.get(key, default)
+        if val is None:
+            return default
+        if hasattr(val, "strftime"):
+            return val.strftime("%d/%m/%Y")
+        s = str(val).strip()
+        return s or default
+
+    def _fmt_fecha(key: str) -> str:
+        val = meta_raw.get(key)
+        if val is None or val == "":
+            return "—"
+        if hasattr(val, "strftime"):
+            return val.strftime("%d/%m/%Y")
+        if usado_xlrd:
+            try:
+                import xlrd as _xlrd
+                dt = _xlrd.xldate_as_datetime(float(val), datemode)
+                return dt.strftime("%d/%m/%Y")
+            except Exception:
+                pass
+        return str(val).strip() or "—"
+
+    ficha_val = _meta("Ficha de Caracterización:").replace(".0", "")
+    resultado = {
+        "ficha":          ficha_val,
+        "denominacion":   _meta("Denominación:"),
+        "estado_ficha":   _meta("Estado de la Ficha de Caracterización:"),
+        "fecha_inicio":   _fmt_fecha("Fecha Inicio:"),
+        "fecha_fin":      _fmt_fecha("Fecha Fin:"),
+        "modalidad":      _meta("Modalidad de Formación:"),
+        "regional":       _meta("Regional:"),
+        "centro":         _meta("Centro de Formación:"),
+        "fecha_reporte":  _meta("Fecha del Reporte:"),
+        "fecha_descarga": fecha_desc,
+        "hora_descarga":  hora_desc,
+        "mtime":          mtime,
+    }
+    _META_CACHE[cache_key] = dict(resultado)
+    return resultado
+
+
+def listar_fichas_servidor() -> list[dict]:
+    """Escanea la carpeta fija de descargas del servidor y devuelve las fichas
+    con reportes previamente descargados, ordenadas de la más reciente a la más antigua."""
+    base = cfg.carpeta_descarga
+    if not base or not os.path.isdir(base):
+        return []
+
+    candidatos: dict[str, tuple[float, str]] = {}
+
+    def _registrar(ficha_num: str, ruta: str) -> None:
+        if not ficha_num or not os.path.isfile(ruta):
+            return
+        try:
+            mt = os.path.getmtime(ruta)
+        except OSError:
+            mt = 0.0
+        prev = candidatos.get(ficha_num)
+        if prev is None or mt > prev[0]:
+            candidatos[ficha_num] = (mt, ruta)
+
     try:
-        dt_utc = datetime.fromtimestamp(os.path.getmtime(ruta), tz=timezone.utc)
-        dt = dt_utc.astimezone(_TZ_COLOMBIA)
-        hora12 = dt.strftime("%I:%M").lstrip("0") or "12:00"
-        sufijo = "a. m." if dt.hour < 12 else "p. m."
-        return f"{hora12} {sufijo}"
-    except Exception:
-        return "—"
+        for entry in os.scandir(base):
+            if entry.name.startswith("_tmp_") or entry.name.startswith("."):
+                continue
+            if entry.is_dir() and entry.name.startswith("Ficha_"):
+                ficha_num = entry.name.replace("Ficha_", "", 1).strip()
+                if ficha_num.isdigit():
+                    for f in glob.glob(os.path.join(entry.path, "*.xls*")):
+                        _registrar(ficha_num, f)
+            elif entry.is_file() and entry.name.lower().endswith((".xls", ".xlsx")):
+                m = _re.search(r"(\d{5,9})", entry.name)
+                if m:
+                    _registrar(m.group(1), entry.path)
+    except OSError:
+        return []
+
+    salida = []
+    for ficha_num, (_, ruta) in candidatos.items():
+        meta = _leer_metadatos_excel(ruta)
+        fecha_d = meta["fecha_descarga"]
+        hora_d = meta["hora_descarga"]
+        salida.append({
+            "ficha":               ficha_num,
+            "denominacion":        meta["denominacion"],
+            "regional":            meta["regional"],
+            "centro":              meta["centro"],
+            "fecha_reporte":       meta["fecha_reporte"],
+            "fecha_descarga":      fecha_d,
+            "hora_descarga":       hora_d,
+            "fecha_hora_descarga": f"{fecha_d} · {hora_d}" if fecha_d != "—" else hora_d,
+            "mtime":               meta["mtime"],
+        })
+
+    salida.sort(key=lambda x: x["mtime"], reverse=True)
+    return salida
 
 
-def generar_datos_dashboard(numero_ficha: str) -> dict:
+def generar_datos_dashboard(numero_ficha: str, umbral_grupo: float = UMBRAL_LINEA_BASE_GRUPO) -> dict:
     """
-    Lee el Excel de la ficha y devuelve un dict JSON-serializable
-    con todos los datos necesarios para el dashboard interactivo.
+    Lee el Excel de la ficha y devuelve un dict JSON-serializable con todos los
+    datos del dashboard, incluyendo la nivelación frente al grupo (umbral 70 % de activos).
     """
     ruta_excel = buscar_excel_ficha(numero_ficha)
     if not ruta_excel:
         return {"error": f"No hay reporte descargado para la ficha {numero_ficha}."}
 
-    import xlrd as _xlrd
-
-    wb  = _xlrd.open_workbook(ruta_excel)
-    ws  = wb.sheet_by_index(0)
-    meta_raw = {str(ws.cell_value(i, 0)).strip(): str(ws.cell_value(i, 2)).strip()
-                for i in range(12)}
-
-    def _meta(key, default="—"):
-        return meta_raw.get(key, default).strip() or default
-
-    def _xldate(val):
-        try:
-            dt = _xlrd.xldate_as_datetime(float(val), wb.datemode)
-            return dt.strftime("%d/%m/%Y")
-        except Exception:
-            return val
-
+    meta_leida = _leer_metadatos_excel(ruta_excel)
     ficha_meta = {
-        "ficha":         _meta("Ficha de Caracterización:").replace(".0", ""),
-        "denominacion":  _meta("Denominación:"),
-        "estado_ficha":  _meta("Estado de la Ficha de Caracterización:"),
-        "fecha_inicio":  _xldate(_meta("Fecha Inicio:")),
-        "fecha_fin":     _xldate(_meta("Fecha Fin:")),
-        "modalidad":     _meta("Modalidad de Formación:"),
-        "regional":      _meta("Regional:"),
-        "centro":        _meta("Centro de Formación:"),
-        "fecha_reporte": _meta("Fecha del Reporte:"),
-        "hora_descarga": _hora_guardado_archivo(ruta_excel),
+        "ficha":          meta_leida["ficha"] if meta_leida["ficha"] != "—" else numero_ficha,
+        "denominacion":   meta_leida["denominacion"],
+        "estado_ficha":   meta_leida["estado_ficha"],
+        "fecha_inicio":   meta_leida["fecha_inicio"],
+        "fecha_fin":      meta_leida["fecha_fin"],
+        "modalidad":      meta_leida["modalidad"],
+        "regional":       meta_leida["regional"],
+        "centro":         meta_leida["centro"],
+        "fecha_reporte":  meta_leida["fecha_reporte"],
+        "fecha_descarga": meta_leida["fecha_descarga"],
+        "hora_descarga":  meta_leida["hora_descarga"],
     }
 
     df = pd.read_excel(ruta_excel, header=12)
@@ -1874,16 +2032,16 @@ def generar_datos_dashboard(numero_ficha: str) -> dict:
     ]
     for col in ["nombre", "apellidos", "estado", "competencia", "ra", "juicio", "funcionario"]:
         df[col] = df[col].astype(str).str.strip()
+    df["num_doc_clean"] = df["num_doc"].map(_limpiar_doc)
     df["fecha"] = pd.to_datetime(df["fecha"], errors="coerce")
 
     # ── Métricas generales ────────────────────────────────────────
-    total_aprendices   = int(df["num_doc"].nunique())
+    total_aprendices   = int(df["num_doc_clean"].nunique())
     activos_estados    = ["EN FORMACION", "CONDICIONADO"]
-    aprendices_activos = int(df[df["estado"].isin(activos_estados)]["num_doc"].nunique())
+    df_activos         = df[df["estado"].isin(activos_estados)]
+    aprendices_activos = int(df_activos["num_doc_clean"].nunique())
     ra_no_aprobados    = int((df["juicio"] == "NO APROBADO").sum())
 
-    # Competencias sin evaluar: todas sus filas (excluyendo trasladados)
-    # tienen juicio "POR EVALUAR"
     df_no_traslado = df[df["estado"] != "TRASLADADO"]
     comp_juicios = df_no_traslado.groupby("competencia")["juicio"].apply(list)
     competencias_sin_evaluar = int(
@@ -1892,7 +2050,7 @@ def generar_datos_dashboard(numero_ficha: str) -> dict:
 
     # ── Estado de aprendices ──────────────────────────────────────
     estado_counts = (
-        df.groupby("num_doc")["estado"].first()
+        df.groupby("num_doc_clean")["estado"].first()
         .value_counts().to_dict()
     )
     estados = {str(k): int(v) for k, v in estado_counts.items()}
@@ -1904,94 +2062,189 @@ def generar_datos_dashboard(numero_ficha: str) -> dict:
     # ── Últimos 10 funcionarios ───────────────────────────────────
     df_con_fecha = df[
         df["fecha"].notna() &
-        (~df["funcionario"].isin(["", "  -   ", "nan"]))
+        (~df["funcionario"].isin(["", "  -   ", "nan", "None"]))
     ].copy()
     df_con_fecha = df_con_fecha.sort_values("fecha", ascending=False)
     ultimos_func = df_con_fecha.drop_duplicates(subset=["funcionario"], keep="first").head(10)
 
-    def _limpiar_funcionario(s):
-        import re
-        return re.sub(r"^CC\s+\d+\s+-\s+", "", str(s)).strip().title()
-
-    def _limpiar_ra(s):
-        import re
-        return re.sub(r"^\d+\s+-\s+", "", str(s)).strip().capitalize()
-
     ultimos_funcionarios = [
         {
-            "nombre": _limpiar_funcionario(r["funcionario"]),
-            "ra":     _limpiar_ra(r["ra"]),
+            "nombre": _limpiar_funcionario_nombre(r["funcionario"]),
+            "ra":     _limpiar_texto_catalogo(r["ra"]),
             "fecha":  r["fecha"].strftime("%d/%m/%Y %H:%M"),
         }
         for _, r in ultimos_func.iterrows()
     ]
 
-    # ── Avance por aprendiz ───────────────────────────────────────
-    aprendices_list = []
-    grupos_ap = df.groupby("num_doc")
+    # ── Línea base del grupo (umbral >= 70 % de aprendices activos) ──
+    rap_stats: dict[tuple[str, str], dict] = {}
+    for (comp_raw, ra_raw), grp in df.groupby(["competencia", "ra"], sort=False):
+        grp_act = grp[grp["estado"].isin(activos_estados)]
+        grp_act_eval = grp_act[grp_act["juicio"].isin(["APROBADO", "NO APROBADO"])]
+        n_eval_act = int(grp_act_eval["num_doc_clean"].nunique())
+        ratio = (n_eval_act / aprendices_activos) if aprendices_activos > 0 else 0.0
+        pct = round(ratio * 100)
 
-    for num_doc, grupo in grupos_ap:
-        nombre_ap  = grupo["nombre"].iloc[0]
+        # Instructor principal que evaluó este RAP en el grupo activo
+        inst_valid = grp_act_eval[
+            ~grp_act_eval["funcionario"].isin(["", "  -   ", "nan", "None"])
+        ]["funcionario"]
+        if not inst_valid.empty:
+            inst_top = _limpiar_funcionario_nombre(inst_valid.mode().iloc[0])
+        else:
+            inst_top = "—"
+
+        rap_stats[(comp_raw, ra_raw)] = {
+            "competencia":      _limpiar_texto_catalogo(comp_raw),
+            "ra":               _limpiar_texto_catalogo(ra_raw),
+            "eval_activos":     n_eval_act,
+            "porcentaje_grupo": pct,
+            "en_linea_base":    aprendices_activos > 0 and ratio >= umbral_grupo,
+            "instructor_grupo": inst_top,
+        }
+
+    base_keys = [k for k, info in rap_stats.items() if info["en_linea_base"]]
+    base_keys_set = set(base_keys)
+
+    # ── Avance y nivelación por aprendiz ──────────────────────────
+    aprendices_list = []
+    no_aprobados_global = []
+    activos_atrasados = 0
+    activos_adelantados = 0
+    activos_al_dia = 0
+
+    for num_doc, grupo in df.groupby("num_doc_clean"):
+        nombre_ap   = grupo["nombre"].iloc[0]
         apellido_ap = grupo["apellidos"].iloc[0]
-        estado_ap  = grupo["estado"].iloc[0]
-        total_ra   = len(grupo)
-        aprobados  = int((grupo["juicio"] == "APROBADO").sum())
+        nombre_full = f"{nombre_ap} {apellido_ap}".title()
+        estado_ap   = grupo["estado"].iloc[0]
+        total_ra    = int(len(grupo))
+        aprobados   = int((grupo["juicio"] == "APROBADO").sum())
         no_aprobados = int((grupo["juicio"] == "NO APROBADO").sum())
 
-        competencias = []
-        for comp_nombre, comp_grupo in grupo.groupby("competencia", sort=False):
-            ras = [
-                {
-                    "ra":     _limpiar_ra(row["ra"]),
-                    "juicio": row["juicio"],
+        # Mapa de RAPs evaluados para este aprendiz
+        eval_ap: dict[tuple[str, str], dict] = {}
+        no_aprob_det = []
+        raps_presentes_ap = set()
+
+        for _, row in grupo.iterrows():
+            key = (row["competencia"], row["ra"])
+            raps_presentes_ap.add(key)
+            juicio_val = row["juicio"]
+            if juicio_val in ("APROBADO", "NO APROBADO"):
+                fecha_str = row["fecha"].strftime("%d/%m/%Y %H:%M") if pd.notna(row["fecha"]) else "—"
+                inst_str = _limpiar_funcionario_nombre(row["funcionario"])
+                eval_ap[key] = {
+                    "juicio":     juicio_val,
+                    "fecha":      fecha_str,
+                    "instructor": inst_str,
                 }
-                for _, row in comp_grupo.iterrows()
-            ]
-            competencias.append({
-                "competencia": str(comp_nombre).strip(),
-                "ras": ras,
-            })
+                if juicio_val == "NO APROBADO":
+                    item_na = {
+                        "competencia": _limpiar_texto_catalogo(row["competencia"]),
+                        "ra":          _limpiar_texto_catalogo(row["ra"]),
+                        "fecha":       fecha_str,
+                        "instructor":  inst_str,
+                    }
+                    no_aprob_det.append(item_na)
+                    no_aprobados_global.append({
+                        "nombre": nombre_full,
+                        "doc":    num_doc,
+                        "estado": estado_ap,
+                        **item_na,
+                    })
+
+        # Faltantes frente al conjunto base (>= 70 % de activos)
+        faltantes_grupo = []
+        for k in base_keys:
+            if k in raps_presentes_ap and k not in eval_ap:
+                st = rap_stats[k]
+                faltantes_grupo.append({
+                    "competencia":       st["competencia"],
+                    "ra":                st["ra"],
+                    "evaluados_activos": st["eval_activos"],
+                    "total_activos":     aprendices_activos,
+                    "porcentaje_grupo":  st["porcentaje_grupo"],
+                    "instructor_grupo":  st["instructor_grupo"],
+                })
+
+        # Adelantados por encima del grupo (< 70 % de activos)
+        adelantados_grupo = []
+        for k, det in eval_ap.items():
+            if k not in base_keys_set:
+                st = rap_stats[k]
+                adelantados_grupo.append({
+                    "competencia":       st["competencia"],
+                    "ra":                st["ra"],
+                    "juicio":            det["juicio"],
+                    "fecha":             det["fecha"],
+                    "instructor":        det["instructor"],
+                    "evaluados_activos": st["eval_activos"],
+                    "total_activos":     aprendices_activos,
+                    "porcentaje_grupo":  st["porcentaje_grupo"],
+                })
+
+        if estado_ap in activos_estados:
+            if len(faltantes_grupo) > 0:
+                activos_atrasados += 1
+            if len(adelantados_grupo) > 0:
+                activos_adelantados += 1
+            if len(faltantes_grupo) == 0 and len(adelantados_grupo) == 0 and no_aprobados == 0:
+                activos_al_dia += 1
 
         aprendices_list.append({
-            "nombre":       f"{nombre_ap} {apellido_ap}".title(),
-            "estado":       estado_ap,
-            "total_ra":     total_ra,
-            "aprobados":    aprobados,
-            "no_aprobados": no_aprobados,
+            "doc":                  num_doc,
+            "nombre":               nombre_full,
+            "estado":               estado_ap,
+            "total_ra":             total_ra,
+            "evaluados":            aprobados + no_aprobados,
+            "aprobados":            aprobados,
+            "no_aprobados":         no_aprobados,
+            "faltantes_grupo":      faltantes_grupo,
+            "adelantados_grupo":    adelantados_grupo,
+            "no_aprobados_detalle": no_aprob_det,
         })
 
     _orden_estado = {"EN FORMACION": 0, "CONDICIONADO": 1}
-    aprendices_list.sort(key=lambda x: (_orden_estado.get(x["estado"], 2), -x["aprobados"] / max(x["total_ra"], 1)))
+    aprendices_list.sort(key=lambda x: (
+        _orden_estado.get(x["estado"], 2),
+        -len(x["faltantes_grupo"]),
+        -x["no_aprobados"],
+        -x["aprobados"] / max(x["total_ra"], 1),
+    ))
+
+    grupo_resumen = {
+        "umbral_pct":          int(round(umbral_grupo * 100)),
+        "linea_base_raps":     len(base_keys),
+        "total_raps_programa": len(rap_stats),
+        "activos_atrasados":   activos_atrasados,
+        "activos_al_dia":      activos_al_dia,
+        "activos_adelantados": activos_adelantados,
+    }
 
     return {
-        "ficha_meta":              ficha_meta,
-        "total_aprendices":        total_aprendices,
-        "aprendices_activos":      aprendices_activos,
+        "ficha_meta":               ficha_meta,
+        "total_aprendices":         total_aprendices,
+        "aprendices_activos":       aprendices_activos,
         "competencias_sin_evaluar": competencias_sin_evaluar,
-        "ra_no_aprobados":         ra_no_aprobados,
-        "estados":                 estados,
-        "juicios":                 juicios,
-        "ultimos_funcionarios":    ultimos_funcionarios,
-        "aprendices":              aprendices_list,
+        "ra_no_aprobados":          ra_no_aprobados,
+        "estados":                  estados,
+        "juicios":                  juicios,
+        "ultimos_funcionarios":     ultimos_funcionarios,
+        "aprendices":               aprendices_list,
+        "no_aprobados_global":      no_aprobados_global,
+        "grupo_resumen":            grupo_resumen,
     }
 
 
 def generar_consulta_ra(numero_ficha: str, solo_activos: bool = False) -> dict:
     """
     Devuelve la estructura de competencias y RAs con datos de evaluación
-    para la funcionalidad de consulta por resultado de aprendizaje.
+    para la consulta interactiva (incluyendo número de documento y resumen por competencia).
     """
     ruta_excel = buscar_excel_ficha(numero_ficha)
     if not ruta_excel:
         return {"error": f"No hay reporte descargado para la ficha {numero_ficha}."}
-
-    import re as _re
-
-    def _limpiar(s):
-        return _re.sub(r"^\d+\s+-\s+", "", str(s)).strip().capitalize()
-
-    def _limpiar_func(s):
-        return _re.sub(r"^CC\s+\d+\s+-\s+", "", str(s)).strip().title()
 
     df = pd.read_excel(ruta_excel, header=12)
     df.columns = [
@@ -2001,6 +2254,7 @@ def generar_consulta_ra(numero_ficha: str, solo_activos: bool = False) -> dict:
     ]
     for col in ["nombre", "apellidos", "estado", "competencia", "ra", "juicio", "funcionario"]:
         df[col] = df[col].astype(str).str.strip()
+    df["num_doc_clean"] = df["num_doc"].map(_limpiar_doc)
     df["fecha"] = pd.to_datetime(df["fecha"], errors="coerce")
 
     ACTIVOS = ["EN FORMACION", "CONDICIONADO"]
@@ -2010,16 +2264,19 @@ def generar_consulta_ra(numero_ficha: str, solo_activos: bool = False) -> dict:
     competencias_out = []
 
     for comp_raw, df_comp in df.groupby("competencia", sort=False):
-        comp_nombre = _limpiar(comp_raw)
+        comp_nombre = _limpiar_texto_catalogo(comp_raw)
         ras_out = []
+        ras_con_pendientes = 0
+        ras_sin_evaluar = 0
+        instructores_comp: list[str] = []
 
         for ra_raw, df_ra in df_comp.groupby("ra", sort=False):
-            ra_nombre = _limpiar(ra_raw)
+            ra_nombre = _limpiar_texto_catalogo(ra_raw)
 
             evaluados = []
             sin_evaluar = []
 
-            for num_doc, df_ap in df_ra.groupby("num_doc"):
+            for num_doc, df_ap in df_ra.groupby("num_doc_clean"):
                 nombre_ap = f"{df_ap['nombre'].iloc[0]} {df_ap['apellidos'].iloc[0]}".title()
                 estado_ap = df_ap["estado"].iloc[0]
 
@@ -2027,25 +2284,58 @@ def generar_consulta_ra(numero_ficha: str, solo_activos: bool = False) -> dict:
 
                 if not fila_eval.empty:
                     fila = fila_eval.sort_values("fecha", ascending=False).iloc[0]
+                    inst = _limpiar_funcionario_nombre(fila["funcionario"])
+                    if inst != "—":
+                        instructores_comp.append(inst)
                     evaluados.append({
-                        "nombre":      nombre_ap,
-                        "estado":      estado_ap,
-                        "juicio":      fila["juicio"],
-                        "instructor":  _limpiar_func(fila["funcionario"]),
-                        "fecha":       fila["fecha"].strftime("%d/%m/%Y %H:%M") if pd.notna(fila["fecha"]) else "—",
+                        "doc":        num_doc,
+                        "nombre":     nombre_ap,
+                        "estado":     estado_ap,
+                        "juicio":     fila["juicio"],
+                        "instructor": inst,
+                        "fecha":      fila["fecha"].strftime("%d/%m/%Y %H:%M") if pd.notna(fila["fecha"]) else "—",
                     })
                 else:
-                    sin_evaluar.append({"nombre": nombre_ap, "estado": estado_ap})
+                    sin_evaluar.append({
+                        "doc":    num_doc,
+                        "nombre": nombre_ap,
+                        "estado": estado_ap,
+                    })
+
+            if len(evaluados) == 0:
+                ras_sin_evaluar += 1
+            elif len(sin_evaluar) > 0:
+                ras_con_pendientes += 1
 
             ras_out.append({
-                "ra":         ra_nombre,
-                "evaluados":  evaluados,
+                "ra":          ra_nombre,
+                "evaluados":   evaluados,
                 "sin_evaluar": sin_evaluar,
             })
 
+        # Estado agregado de la competencia para los selectores visuales
+        if ras_sin_evaluar == len(ras_out):
+            estado_comp = "sin_evaluar"
+        elif ras_con_pendientes > 0:
+            estado_comp = "con_pendientes"
+        elif ras_sin_evaluar > 0:
+            estado_comp = "en_curso"
+        else:
+            estado_comp = "al_dia"
+
+        inst_principal = (
+            max(set(instructores_comp), key=instructores_comp.count)
+            if instructores_comp else "Sin instructor registrado"
+        )
+
         competencias_out.append({
-            "competencia": comp_nombre,
-            "ras":         ras_out,
+            "competencia":        comp_nombre,
+            "estado":             estado_comp,
+            "instructor":         inst_principal,
+            "total_ras":          len(ras_out),
+            "ras_con_pendientes": ras_con_pendientes,
+            "ras_sin_evaluar":    ras_sin_evaluar,
+            "ras":                ras_out,
         })
 
     return {"competencias": competencias_out}

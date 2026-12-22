@@ -526,10 +526,25 @@ def api_descargar_archivo(task_id: str):
     )
 
 
+def _sanitizar_ficha(numero_ficha: str) -> str:
+    """Permite únicamente dígitos en el número de ficha para evitar path traversal."""
+    limpio = "".join(ch for ch in (numero_ficha or "").strip() if ch.isdigit())
+    return limpio
+
+
+@app.route("/api/fichas")
+def api_fichas():
+    """Lista los reportes de fichas previamente descargados en el servidor."""
+    return jsonify(fichas=bk.listar_fichas_servidor())
+
+
 @app.route("/api/dashboard/<numero_ficha>")
 def api_dashboard(numero_ficha: str):
-    """Devuelve los datos calculados del dashboard para una ficha."""
-    datos = bk.generar_datos_dashboard(numero_ficha.strip())
+    """Devuelve los datos calculados del dashboard para una ficha (umbral grupo: 70%)."""
+    ficha = _sanitizar_ficha(numero_ficha)
+    if not ficha:
+        return jsonify(error="Número de ficha inválido"), 400
+    datos = bk.generar_datos_dashboard(ficha)
     if "error" in datos:
         return jsonify(datos), 404
     return jsonify(datos)
@@ -542,11 +557,11 @@ def api_dashboard_subir():
     descargarlo desde Sofía Plus). El archivo se guarda con el nombre
     esperado por buscar_excel_ficha() para que el resto del flujo del
     dashboard funcione sin cambios."""
-    numero_ficha = request.form.get("numero_ficha", "").strip()
+    numero_ficha = _sanitizar_ficha(request.form.get("numero_ficha", ""))
     archivo = request.files.get("archivo")
 
     if not numero_ficha:
-        return jsonify(error="Falta el número de ficha"), 400
+        return jsonify(error="Número de ficha inválido o vacío"), 400
     if not archivo or not archivo.filename:
         return jsonify(error="No se recibió ningún archivo"), 400
 
@@ -563,14 +578,17 @@ def api_dashboard_subir():
     except Exception as e:
         return jsonify(error=f"No se pudo guardar el archivo: {e}"), 500
 
-    return jsonify(ok=True)
+    return jsonify(ok=True, ficha=numero_ficha)
 
 
 @app.route("/api/consulta_ra/<numero_ficha>")
 def api_consulta_ra(numero_ficha: str):
     """Devuelve competencias y RAs con datos de evaluación para consulta interactiva."""
+    ficha = _sanitizar_ficha(numero_ficha)
+    if not ficha:
+        return jsonify(error="Número de ficha inválido"), 400
     solo_activos = request.args.get("solo_activos", "false").lower() == "true"
-    datos = bk.generar_consulta_ra(numero_ficha.strip(), solo_activos=solo_activos)
+    datos = bk.generar_consulta_ra(ficha, solo_activos=solo_activos)
     if "error" in datos:
         return jsonify(datos), 404
     return jsonify(datos)
@@ -580,78 +598,14 @@ def api_consulta_ra(numero_ficha: str):
 def api_estado():
     """Ping para verificar que el servidor está activo."""
     _cleanup_old_tasks()
-    return jsonify(ok=True, version="1.0.0")
+    return jsonify(ok=True, version="2.0.0", umbral_grupo_pct=int(round(bk.UMBRAL_LINEA_BASE_GRUPO * 100)))
 
 
 @app.route("/api/carpeta")
 def api_carpeta():
-    return jsonify(carpeta=str(bk.cfg.carpeta_descarga))
-
-
-@app.route("/api/carpeta", methods=["POST"])
-def api_carpeta_set():
-    """Actualiza la carpeta de trabajo y la persiste en disco."""
-    data  = request.get_json(force=True)
-    nueva = data.get("carpeta", "").strip()
-
-    if not nueva:
-        return jsonify(error="Ruta vacía"), 400
-
-    # Intentar crear la carpeta si no existe
-    try:
-        os.makedirs(nueva, exist_ok=True)
-    except Exception as ex:
-        return jsonify(error=f"No se pudo crear la carpeta: {ex}"), 400
-
-    if not os.path.isdir(nueva):
-        return jsonify(error="La ruta no es una carpeta válida"), 400
-
-    bk.cfg.carpeta_descarga = nueva
-    bk.guardar_carpeta(nueva)
-    return jsonify(ok=True, carpeta=nueva)
-
-
-@app.route("/api/explorar")
-def api_explorar():
-    """
-    Lista el contenido de una carpeta para el selector de directorios.
-    Parámetro: ?ruta=C:/Users/...
-    """
-    ruta = request.args.get("ruta", "").strip()
-
-    # Sin ruta → devolver discos/home según OS
-    if not ruta:
-        import platform
-        if platform.system() == "Windows":
-            import string
-            drives = [f"{d}:/" for d in string.ascii_uppercase
-                      if os.path.exists(f"{d}:/")]
-            return jsonify(tipo="raiz", elementos=drives)
-        else:
-            ruta = str(str(_Path.home()))
-
-    if not os.path.isdir(ruta):
-        return jsonify(error="Ruta no válida"), 400
-
-    try:
-        elementos = []
-        # Padre
-        padre = str(_Path(ruta).parent)
-        if padre != ruta:
-            elementos.append({"nombre": ".. (subir)", "ruta": padre, "tipo": "padre"})
-
-        # Subcarpetas (ordenadas)
-        for entrada in sorted(os.scandir(ruta), key=lambda e: e.name.lower()):
-            if entrada.is_dir(follow_symlinks=False) and not entrada.name.startswith("."):
-                elementos.append({
-                    "nombre": entrada.name,
-                    "ruta":   entrada.path,
-                    "tipo":   "carpeta",
-                })
-
-        return jsonify(tipo="carpeta", ruta_actual=ruta, elementos=elementos)
-    except PermissionError:
-        return jsonify(error="Sin permiso para leer esta carpeta"), 403
+    """Solo lectura: devuelve el nombre lógico de la carpeta fija del servidor."""
+    nombre = os.path.basename(os.path.normpath(str(bk.cfg.carpeta_descarga))) or "descargas"
+    return jsonify(carpeta=nombre, solo_lectura=True)
 
 
 # ══════════════════════════════════════════════════════════════════
