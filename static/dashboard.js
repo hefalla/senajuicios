@@ -15,7 +15,9 @@ const SVG = {
   arrowRight: '<svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>',
   circle: '<svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>',
   x: '<svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
-  download: '<svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'
+  download: '<svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+  moon: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+  sun: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>'
 };
 
 const ACTIVOS_ESTADOS = ['EN FORMACION', 'CONDICIONADO'];
@@ -925,7 +927,7 @@ function renderRapSection() {
     `;
   } else {
     detailHtml += `
-      <div class="pend-box card-ok" style="flex-direction:row;align-items:center;gap:8px;color:#166B3A;font-weight:600;font-size:0.82rem;">
+      <div class="pend-box card-ok" style="flex-direction:row;align-items:center;gap:8px;color:var(--exito);font-weight:600;font-size:0.82rem;">
         ${SVG.check}<span>Todos los aprendices del grupo consultado tienen juicio registrado en este resultado.</span>
       </div>
     `;
@@ -1066,7 +1068,7 @@ function openAprendizModal(doc) {
 
   if (ACTIVOS_ESTADOS.includes(a.estado) && miss === 0 && ahead === 0 && a.no_aprobados === 0) {
     body += `
-      <div class="modal-section card-ok" style="flex-direction:row;align-items:center;color:#166B3A;font-weight:600;">
+      <div class="modal-section card-ok" style="flex-direction:row;align-items:center;color:var(--exito);font-weight:600;">
         ${SVG.check}<span>Al día con los ${gr.linea_base_raps} resultados de la línea base del grupo.</span>
       </div>
     `;
@@ -1107,7 +1109,7 @@ function openNoAprobModal() {
   const items = state.dbData?.no_aprobados_global || [];
   let body = '';
   if (items.length === 0) {
-    body = `<div class="modal-section card-ok" style="flex-direction:row;align-items:center;color:#166B3A;font-weight:600;">${SVG.check}<span>No hay resultados No Aprobados registrados en esta ficha.</span></div>`;
+    body = `<div class="modal-section card-ok" style="flex-direction:row;align-items:center;color:var(--exito);font-weight:600;">${SVG.check}<span>No hay resultados No Aprobados registrados en esta ficha.</span></div>`;
   } else {
     body = items.map(it => `
       <div class="modal-item" style="background:var(--superficie);">
@@ -1391,6 +1393,34 @@ document.addEventListener('click', () => {
   }
 });
 
+/* ── Modo claro / oscuro ───────────────────────────────────────── */
+function getInitialTheme() {
+  try {
+    const saved = localStorage.getItem('sena_juicios_theme');
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch { /* ignore */ }
+  return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function applyTheme(theme) {
+  const isDark = theme === 'dark';
+  document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+  const iconEl = document.getElementById('themeToggleIcon');
+  const lblEl = document.getElementById('themeToggleLbl');
+  const btnEl = document.getElementById('btnThemeToggle');
+  if (iconEl) iconEl.innerHTML = isDark ? SVG.sun : SVG.moon;
+  if (lblEl) lblEl.textContent = isDark ? 'Claro' : 'Oscuro';
+  if (btnEl) btnEl.setAttribute('title', isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro');
+}
+
+function toggleTheme() {
+  const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  const next = current === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem('sena_juicios_theme', next); } catch { /* ignore */ }
+  applyTheme(next);
+}
+
 /* ── Inicialización ────────────────────────────────────────────── */
+applyTheme(getInitialTheme());
 renderStep1Dropdowns();
 cargarFichasServidor();

@@ -7,6 +7,15 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('sena_juicios_theme');
+        var dark = saved ? saved === 'dark' : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (dark) document.documentElement.setAttribute('data-theme', 'dark');
+      } catch (e) {}
+    })();
+  </script>
 </head>
 <body>
 
@@ -24,6 +33,12 @@
           <p class="brand-sub">Regional Quindío · Centro de Comercio y Turismo</p>
         </div>
       </div>
+      <button type="button" class="theme-toggle" id="btnThemeToggle" onclick="toggleTheme()" aria-label="Cambiar modo claro u oscuro" title="Cambiar tema">
+        <span id="themeToggleIcon" class="ic-wrap">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </span>
+        <span class="theme-toggle-lbl" id="themeToggleLbl">Oscuro</span>
+      </button>
     </div>
   </header>
 
