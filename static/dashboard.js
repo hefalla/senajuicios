@@ -47,6 +47,7 @@ let state = {
   compFilter: 'todas',
   selectedCompIdx: 0,
   selectedRapIdx: 0,
+  informeAlcance: 'grupo',
 
   // SSE / tareas en curso
   ocupado: false,
@@ -278,15 +279,13 @@ async function cargarDashboardPorFicha(ficha) {
     state.selectedCompIdx = 0;
     state.selectedRapIdx = 0;
 
-    // Sincronizar número de ficha en Paso 3 (Informes)
-    const cFicha = document.getElementById('c_ficha');
-    if (cFicha) cFicha.value = ficha;
-
     renderDashboard();
     await cargarConsultaRA(ficha);
 
     document.getElementById('analizar-empty').classList.add('hidden');
     document.getElementById('analizar-content').classList.remove('hidden');
+    document.getElementById('informe-empty').classList.add('hidden');
+    document.getElementById('informe-content').classList.remove('hidden');
     setStep('analizar');
     setSubView('resumen');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -419,14 +418,160 @@ function renderDashboard() {
   document.getElementById('res-matricula-desc').innerHTML =
     `<strong>${d.aprendices_activos} en formación</strong> · ${inactivosTotal} inactivo${inactivosTotal === 1 ? '' : 's'}${detalleInact ? ' (' + esc(detalleInact) + ')' : ''}`;
 
-  // Actualizar subtítulo en Paso 3
-  const infSub = document.getElementById('inf-quick-sub');
-  if (infSub) {
-    infSub.textContent = `Ficha activa: ${m.ficha || state.fichaActiva} (${gr.activos_atrasados} por nivelar · ${nNoAprob} No aprobados).`;
-  }
+  // Actualizar panel unificado del Paso 3 (Informes)
+  renderInformePanel();
 
   renderAprendices();
   renderActividad();
+}
+
+/* ── Paso 3: Panel unificado de informes por alcance ───────────── */
+function renderInformePanel() {
+  const d = state.dbData;
+  if (!d) return;
+  const m = d.ficha_meta || {};
+  const corteTxt = m.fecha_descarga && m.fecha_descarga !== '—'
+    ? `${m.fecha_descarga} · ${m.hora_descarga}`
+    : `${m.fecha_reporte || '—'}${m.hora_descarga && m.hora_descarga !== '—' ? ' · ' + m.hora_descarga : ''}`;
+
+  const titleEl = document.getElementById('inf-ficha-title');
+  const metaEl = document.getElementById('inf-ficha-meta');
+  if (titleEl) titleEl.textContent = `Ficha ${m.ficha || state.fichaActiva} · ${m.denominacion || 'Programa SENA'}`;
+  if (metaEl) metaEl.textContent = `Descarga: ${corteTxt} · ${d.aprendices_activos} aprendices activos (de ${d.total_aprendices})`;
+
+  // Poblar selector de aprendiz ordenado alfabéticamente
+  const sel = document.getElementById('inf-select-aprendiz');
+  if (sel) {
+    const prevVal = sel.value;
+    const aps = [...(d.aprendices || [])].sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es'));
+    sel.innerHTML = aps.map(a =>
+      `<option value="${esc(a.doc)}">${esc(a.nombre)} — Doc. ${esc(a.doc)} (${esc(estadoLabel(a.estado))})</option>`
+    ).join('');
+    if (prevVal && aps.some(a => a.doc === prevVal)) {
+      sel.value = prevVal;
+    }
+  }
+
+  actualizarContadoresInforme();
+  setInformeAlcance(state.informeAlcance || 'grupo');
+}
+
+function actualizarContadoresInforme() {
+  const d = state.dbData;
+  if (!d) return;
+  const gr = d.grupo_resumen || {};
+  const soloActivos = document.getElementById('c_activos')?.checked ?? true;
+
+  const cntGrupo = document.getElementById('inf-cnt-grupo');
+  if (cntGrupo) {
+    cntGrupo.textContent = soloActivos
+      ? `${d.aprendices_activos} activos`
+      : `${d.total_aprendices} totales`;
+  }
+
+  const cntRez = document.getElementById('inf-cnt-rezagados');
+  if (cntRez) cntRez.textContent = `${gr.activos_atrasados || 0}`;
+
+  const cntAdel = document.getElementById('inf-cnt-adelantados');
+  if (cntAdel) cntAdel.textContent = `${gr.activos_adelantados || 0}`;
+
+  const naItems = (d.no_aprobados_global || []).filter(
+    it => !soloActivos || ACTIVOS_ESTADOS.includes(it.estado)
+  );
+  const cntNA = document.getElementById('inf-cnt-noaprob');
+  if (cntNA) cntNA.textContent = `${naItems.length}`;
+}
+
+function setInformeAlcance(alcance) {
+  state.informeAlcance = alcance;
+  document.querySelectorAll('#inf-scope-grid .scope-card').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.alcance === alcance);
+  });
+
+  const wrapAp = document.getElementById('inf-aprendiz-wrap');
+  const wrapTipo = document.getElementById('inf-tipo-wrap');
+  const wrapAct = document.getElementById('inf-activos-wrap');
+  const optsBox = document.querySelector('.informe-options');
+
+  if (wrapAp) wrapAp.classList.toggle('hidden', alcance !== 'aprendiz');
+  if (wrapTipo) wrapTipo.classList.toggle('hidden', alcance === 'aprendiz');
+  if (wrapAct) wrapAct.classList.toggle('hidden', alcance !== 'grupo' && alcance !== 'no_aprobados');
+  if (optsBox) optsBox.classList.toggle('hidden', alcance === 'aprendiz');
+
+  const lblMap = {
+    grupo: 'Generar informe PDF del grupo',
+    aprendiz: 'Generar informe PDF del aprendiz',
+    rezagados: 'Generar informe PDF de rezagados',
+    adelantados: 'Generar informe PDF de adelantados',
+    no_aprobados: 'Generar informe PDF de No Aprobados'
+  };
+  const lblEl = document.getElementById('btn_consultar_lbl');
+  if (lblEl) lblEl.textContent = lblMap[alcance] || 'Generar informe PDF';
+}
+
+function copiarListadoAlcance() {
+  if (!state.dbData) {
+    showToast('Carga primero una ficha en el Paso 1.');
+    return;
+  }
+  const alcance = state.informeAlcance || 'grupo';
+
+  if (alcance === 'rezagados') {
+    copyActaNivelacion();
+    return;
+  }
+
+  if (alcance === 'no_aprobados') {
+    const soloActivos = document.getElementById('c_activos')?.checked ?? true;
+    const items = (state.dbData.no_aprobados_global || []).filter(
+      it => !soloActivos || ACTIVOS_ESTADOS.includes(it.estado)
+    );
+    if (items.length === 0) {
+      showToast('No hay resultados No Aprobados para copiar con el filtro actual.');
+      return;
+    }
+    const lines = [`Ficha ${state.fichaActiva} — Resultados No Aprobados:`];
+    items.forEach(it => lines.push(`- ${it.nombre} | Doc. ${it.doc} | ${it.ra}`));
+    copyText(lines.join('\n'), 'Listado de No Aprobados copiado');
+    return;
+  }
+
+  if (alcance === 'adelantados') {
+    const adel = (state.dbData.aprendices || []).filter(
+      a => ACTIVOS_ESTADOS.includes(a.estado) && getAhead(a) > 0
+    );
+    if (adel.length === 0) {
+      showToast('No hay aprendices activos con resultados adelantados para copiar.');
+      return;
+    }
+    const lines = [`Ficha ${state.fichaActiva} — Aprendices adelantados frente al 70 % del grupo:`];
+    adel.forEach(a => {
+      (a.adelantados_grupo || []).forEach(r => lines.push(`- ${a.nombre} | Doc. ${a.doc} | ${r.ra}`));
+    });
+    copyText(lines.join('\n'), 'Listado de adelantados copiado');
+    return;
+  }
+
+  if (alcance === 'aprendiz') {
+    const doc = document.getElementById('inf-select-aprendiz')?.value || '';
+    if (!doc) {
+      showToast('Selecciona un aprendiz para copiar su resumen.');
+      return;
+    }
+    copyAprendiz(doc);
+    return;
+  }
+
+  // Grupo completo: resumen de aprendices activos/todos
+  const soloActivos = document.getElementById('c_activos')?.checked ?? true;
+  const lista = (state.dbData.aprendices || []).filter(
+    a => !soloActivos || ACTIVOS_ESTADOS.includes(a.estado)
+  );
+  const lines = [`Ficha ${state.fichaActiva} — Resumen del grupo (${lista.length} aprendices):`];
+  lista.forEach(a => {
+    lines.push(`- ${a.nombre} | Doc. ${a.doc} | ${a.aprobados}/${a.total_ra} aprobados (${estadoLabel(a.estado)})`);
+  });
+  copyText(lines.join('\n'), 'Resumen del grupo copiado');
 }
 
 /* ── Sub-vista 2B: Aprendices ──────────────────────────────────── */
@@ -1196,17 +1341,42 @@ function iniciarDescargar() {
 }
 
 function iniciarConsultar() {
-  const ficha = document.getElementById('c_ficha').value.trim() || state.fichaActiva;
+  const ficha = state.fichaActiva;
   if (!ficha) {
-    showToast('Ingrese el número de ficha para generar el informe.');
+    showToast('Carga primero una ficha en el Paso 1 para generar el informe.');
     return;
   }
-  const nombre = document.getElementById('c_nombre').value.trim();
-  const apellido = document.getElementById('c_apellido').value.trim();
-  const tipo = document.querySelector('input[name="c_tipo"]:checked')?.value || 'consolidado';
-  const soloActivos = document.getElementById('c_activos').checked;
-  if (!prepararPanelEjecucion('Generando informe PDF · Ficha ' + ficha, 'consultar', ficha)) return;
-  iniciarTarea('/api/consultar', { numero_ficha: ficha, nombre, apellido, tipo, solo_activos: soloActivos });
+  const alcance = state.informeAlcance || 'grupo';
+  const docAprendiz = alcance === 'aprendiz'
+    ? (document.getElementById('inf-select-aprendiz')?.value || '')
+    : '';
+  if (alcance === 'aprendiz' && !docAprendiz) {
+    showToast('Selecciona un aprendiz de la lista para generar su informe.');
+    return;
+  }
+
+  const tipo = alcance === 'aprendiz'
+    ? 'consolidado'
+    : (document.querySelector('input[name="c_tipo"]:checked')?.value || 'consolidado');
+  const soloActivos = document.getElementById('c_activos')?.checked ?? true;
+
+  const tituloMap = {
+    grupo: 'Generando informe PDF (Grupo completo)',
+    aprendiz: 'Generando informe PDF individual',
+    rezagados: 'Generando informe PDF (Solo rezagados)',
+    adelantados: 'Generando informe PDF (Solo adelantados)',
+    no_aprobados: 'Generando informe PDF (Solo No Aprobados)'
+  };
+  const titulo = `${tituloMap[alcance] || 'Generando informe PDF'} · Ficha ${ficha}`;
+  if (!prepararPanelEjecucion(titulo, 'consultar', ficha)) return;
+
+  iniciarTarea('/api/consultar', {
+    numero_ficha: ficha,
+    alcance,
+    doc_aprendiz: docAprendiz,
+    tipo,
+    solo_activos: soloActivos
+  });
 }
 
 /* ── Cierre de menús desplegables al hacer clic fuera ──────────── */

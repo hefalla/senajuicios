@@ -26,6 +26,7 @@ from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from dataclasses import dataclass, field
 from typing import Optional, List, Tuple
+from xml.sax.saxutils import escape as _xml_escape
 
 # ── Habilitar ANSI en Windows ─────────────────────────────────────
 if sys.platform == "win32":
@@ -1341,6 +1342,7 @@ class _ColumnasMeta:
     competencia: str
     ra: str
     juicio: str
+    doc: str = ""
 
 
 def _parsear_excel(ruta_excel: str) -> Tuple[pd.DataFrame, _ColumnasMeta]:
@@ -1362,6 +1364,7 @@ def _parsear_excel(ruta_excel: str) -> Tuple[pd.DataFrame, _ColumnasMeta]:
     meta = _ColumnasMeta(
         nombre=cols[2], apellido=cols[3], estado=cols[4],
         competencia=cols[5], ra=cols[6], juicio=cols[7],
+        doc=cols[1] if len(cols) > 1 else "",
     )
     return df, meta
 
@@ -1737,6 +1740,571 @@ def analizar_juicios_independientes(
     ok(f"Proceso completado — {total} archivo(s) en: {carpeta_salida}")
     print(f"  {AMARILLO}{NEGRITA}⏱  Generación de informe(s): {_t_inf:.1f} s{RESET}")
     return carpeta_salida
+
+
+# ══════════════════════════════════════════════════════════════════
+#  INFORMES DE GESTIÓN POR ALCANCE (Grupo / Aprendiz / Rezagados /
+#  Adelantados / No Aprobados)
+# ══════════════════════════════════════════════════════════════════
+
+def _esc_pdf(valor) -> str:
+    """Escapa texto para uso seguro dentro de Paragraph() de ReportLab."""
+    s = "" if valor is None else str(valor).strip()
+    if s.lower() == "nan":
+        s = ""
+    return _xml_escape(s)
+
+
+def _safe_filename(texto: str) -> str:
+    """Normaliza un nombre para usarlo como archivo PDF seguro en disco."""
+    base = unicodedata.normalize("NFKD", str(texto or "")).encode("ascii", "ignore").decode("ascii")
+    limpio = _re.sub(r"[^A-Za-z0-9_-]+", "_", base).strip("_")
+    return limpio[:70] or "aprendiz"
+
+
+def _encabezado_pdf_gestion(
+    story: list,
+    titulo_doc: str,
+    ficha_meta: dict,
+    criterio_desc: str,
+    estilos: dict,
+) -> None:
+    """Inserta cabecera institucional uniforme para los informes de gestión."""
+    ficha = _esc_pdf(ficha_meta.get("ficha", ""))
+    denom = _esc_pdf(ficha_meta.get("denominacion", "Programa SENA"))
+    f_desc = ficha_meta.get("fecha_descarga", "—")
+    h_desc = ficha_meta.get("hora_descarga", "—")
+    corte = f"{f_desc} · {h_desc}" if f_desc and f_desc != "—" else _esc_pdf(ficha_meta.get("fecha_reporte", "—"))
+
+    story.append(Paragraph(_esc_pdf(titulo_doc), estilos["titulo"]))
+    story.append(HRFlowable(width="100%", thickness=1.5, color=_SENA_GREEN, spaceAfter=6))
+    story.append(Paragraph(
+        "<b>Servicio Nacional de Aprendizaje — SENA</b> · Regional Quindío · Centro de Comercio y Turismo",
+        estilos["meta"],
+    ))
+    story.append(Paragraph(f"<b>Ficha:</b> {ficha} — {denom}", estilos["meta"]))
+    story.append(Paragraph(f"<b>Alcance:</b> {_esc_pdf(criterio_desc)}", estilos["meta"]))
+    story.append(Paragraph(
+        f"<b>Corte del reporte Sofía Plus:</b> {_esc_pdf(corte)}  |  "
+        f"<b>Generado:</b> {datetime.now().strftime('%Y-%m-%d %H:%M')}",
+        estilos["meta"],
+    ))
+    story.append(Spacer(1, 8))
+
+
+def _tabla_items_gestion(filas: list, encabezados: list, col_widths: list, color_header) -> Table:
+    """Construye una tabla ReportLab con estilo institucional y ajuste de texto."""
+    celda_hdr = ParagraphStyle(
+        "CeldaHdr",
+        fontName="Helvetica-Bold",
+        fontSize=8.5,
+        textColor=colors.white,
+        leading=11,
+    )
+    celda_txt = ParagraphStyle(
+        "CeldaTxt",
+        fontName="Helvetica",
+        fontSize=8,
+        textColor=colors.HexColor("#222222"),
+        leading=10.5,
+    )
+
+    data = [[Paragraph(_esc_pdf(h), celda_hdr) for h in encabezados]]
+    for fila in filas:
+        data.append([Paragraph(_esc_pdf(c), celda_txt) for c in fila])
+
+    tabla = Table(data, colWidths=col_widths, repeatRows=1)
+    tabla.setStyle(TableStyle([
+        ("BACKGROUND",    (0, 0), (-1, 0), color_header),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F7F9F8")]),
+        ("GRID",          (0, 0), (-1, -1), 0.4, _GRIS_LINEA),
+        ("VALIGN",        (0, 0), (-1, -1), "TOP"),
+        ("TOPPADDING",    (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("LEFTPADDING",   (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING",  (0, 0), (-1, -1), 6),
+    ]))
+    return tabla
+
+
+def _construir_pdf_aprendiz_completo(
+    ruta_pdf: str,
+    ap_info: dict,
+    df_ap: pd.DataFrame,
+    meta: _ColumnasMeta,
+    ficha_meta: dict,
+    umbral_pct: int,
+    estilos: dict,
+) -> None:
+    """Genera el informe PDF individual completo de un aprendiz (incluye comparación 70%)."""
+    doc_pdf = SimpleDocTemplate(
+        ruta_pdf,
+        pagesize=letter,
+        leftMargin=1.8 * cm, rightMargin=1.8 * cm,
+        topMargin=1.8 * cm, bottomMargin=1.8 * cm,
+        title=f"Informe Individual - {ap_info['nombre']}",
+    )
+    story = []
+    _encabezado_pdf_gestion(
+        story,
+        "Informe Individual de Juicios de Evaluación — Sofía Plus",
+        ficha_meta,
+        f"Aprendiz: {ap_info['nombre']} (Doc. {ap_info['doc']})",
+        estilos,
+    )
+
+    story.append(Paragraph("Datos del Aprendiz", estilos["subtitulo"]))
+    story.append(Paragraph(f"<b>Nombre completo:</b> {_esc_pdf(ap_info['nombre'].upper())}", estilos["meta"]))
+    story.append(Paragraph(f"<b>Documento:</b> {_esc_pdf(ap_info['doc'])}", estilos["meta"]))
+    story.append(Paragraph(f"<b>Estado de matrícula:</b> {_esc_pdf(ap_info['estado'])}", estilos["meta"]))
+    story.append(Spacer(1, 6))
+
+    story.append(Paragraph("Resumen de Juicios", estilos["subtitulo"]))
+    por_eval_ap = ap_info.get("por_evaluar")
+    if por_eval_ap is None:
+        por_eval_ap = max(0, int(ap_info["total_ra"]) - int(ap_info["aprobados"]) - int(ap_info["no_aprobados"]))
+    story.append(_tabla_resumen_pdf(
+        ap_info["total_ra"],
+        ap_info["aprobados"],
+        por_eval_ap,
+        ap_info["no_aprobados"],
+    ))
+    story.append(Spacer(1, 8))
+
+    # Sección de comparación frente al grupo (70%) si el aprendiz está activo
+    if ap_info["estado"] in ("EN FORMACION", "CONDICIONADO"):
+        falt = ap_info.get("faltantes_grupo") or []
+        adel = ap_info.get("adelantados_grupo") or []
+        story.append(Paragraph(
+            f"Comparación frente al ritmo del grupo (criterio {umbral_pct} %)",
+            estilos["subtitulo"],
+        ))
+        if falt:
+            story.append(Paragraph(
+                f"Resultados pendientes por nivelar ({len(falt)}): ya evaluados en al menos el {umbral_pct} % del grupo activo.",
+                estilos["meta"],
+            ))
+            story.append(Spacer(1, 4))
+            filas_f = [
+                [r["competencia"], r["ra"], f"{r.get('porcentaje_grupo', 0)} %", r.get("instructor_grupo", "—")]
+                for r in falt
+            ]
+            story.append(_tabla_items_gestion(
+                filas_f,
+                ["Competencia", "Resultado de Aprendizaje", "Grupo", "Instructor ref."],
+                [4.6 * cm, 7.6 * cm, 1.8 * cm, 4.0 * cm],
+                _NARANJA_PDF,
+            ))
+            story.append(Spacer(1, 8))
+        if adel:
+            story.append(Paragraph(
+                f"Resultados adelantados ({len(adel)}): evaluados por encima de la línea base del {umbral_pct} % del grupo.",
+                estilos["meta"],
+            ))
+            story.append(Spacer(1, 4))
+            filas_a = [
+                [r["competencia"], r["ra"], r.get("juicio", "—"), r.get("fecha", "—"), r.get("instructor", "—")]
+                for r in adel
+            ]
+            story.append(_tabla_items_gestion(
+                filas_a,
+                ["Competencia", "Resultado de Aprendizaje", "Juicio", "Fecha", "Instructor"],
+                [4.2 * cm, 6.8 * cm, 2.0 * cm, 2.0 * cm, 3.0 * cm],
+                _SENA_AZUL,
+            ))
+            story.append(Spacer(1, 8))
+        if not falt and not adel:
+            story.append(Paragraph(
+                f"El aprendiz se encuentra al día con la línea base del grupo activo ({umbral_pct} %).",
+                estilos["aprobado"],
+            ))
+
+    # Resultados pendientes completos del aprendiz
+    df_pend = df_ap[df_ap[meta.juicio].apply(_es_pendiente)]
+    if not df_pend.empty:
+        _secciones_pendientes_pdf(story, df_pend, meta, estilos)
+    else:
+        story.append(Spacer(1, 6))
+        story.append(Paragraph("Todos los resultados de aprendizaje se encuentran aprobados.", estilos["aprobado"]))
+
+    doc_pdf.build(story)
+
+
+def generar_informe_gestion(
+    numero_ficha: str,
+    alcance: str = "grupo",
+    tipo: str = "consolidado",
+    solo_activos: bool = True,
+    doc_aprendiz: str = "",
+) -> Optional[str]:
+    """Genera informes PDF (consolidado o carpeta ZIP) según el alcance de gestión:
+      - 'grupo'        : Todos los aprendices de la ficha (respeta solo_activos).
+      - 'aprendiz'     : Un aprendiz específico (por número de documento).
+      - 'rezagados'    : Solo aprendices activos por debajo de la línea base (70%).
+      - 'adelantados'  : Solo aprendices activos con resultados sobre la línea base (70%).
+      - 'no_aprobados' : Solo resultados con juicio NO APROBADO (respeta solo_activos).
+    """
+    _t0 = time.time()
+    alcance = (alcance or "grupo").strip().lower()
+    tipo = (tipo or "consolidado").strip().lower()
+    doc_aprendiz = (doc_aprendiz or "").strip()
+
+    if not PDF_DISPONIBLE:
+        err("reportlab no disponible. Instala con: pip install reportlab")
+        return None
+
+    ruta_excel = buscar_excel_ficha(numero_ficha)
+    if not ruta_excel:
+        err(f"No hay reporte descargado para la ficha {numero_ficha}.")
+        return None
+
+    # ── 1. Grupo completo: reutiliza generadores consolidados / independientes ──
+    if alcance == "grupo":
+        if tipo == "independiente":
+            return analizar_juicios_independientes(
+                ruta_excel, "", "", numero_ficha, solo_activos=solo_activos
+            )
+        return analizar_juicios(ruta_excel, "", "", solo_activos=solo_activos)
+
+    datos = generar_datos_dashboard(numero_ficha)
+    if "error" in datos:
+        err(datos["error"])
+        return None
+
+    ficha_meta = datos.get("ficha_meta") or {"ficha": numero_ficha}
+    grupo_res  = datos.get("grupo_resumen") or {"umbral_pct": int(round(UMBRAL_LINEA_BASE_GRUPO * 100))}
+    umbral_pct = grupo_res.get("umbral_pct", 70)
+    aprendices = datos.get("aprendices") or []
+    estilos    = _estilos_pdf()
+    timestamp  = datetime.now().strftime("%Y%m%d_%H%M")
+    carpeta_f  = _carpeta_ficha(numero_ficha)
+    os.makedirs(carpeta_f, exist_ok=True)
+
+    # ── 2. Un aprendiz específico ─────────────────────────────────────────────
+    if alcance == "aprendiz":
+        titulo("Generando informe individual por aprendiz")
+        if not doc_aprendiz:
+            err("Debe seleccionar un aprendiz para generar el informe individual.")
+            return None
+
+        ap_info = next((a for a in aprendices if str(a.get("doc", "")).strip() == doc_aprendiz), None)
+        if not ap_info:
+            err(f"No se encontró el aprendiz con documento {doc_aprendiz} en la ficha {numero_ficha}.")
+            return None
+
+        df, meta = _parsear_excel(ruta_excel)
+        if meta.doc:
+            df_ap = df[df[meta.doc].astype(str).str.strip().str.replace(r"\.0$", "", regex=True) == doc_aprendiz]
+        else:
+            df_ap = df[(df[meta.nombre].astype(str).str.strip() + " " + df[meta.apellido].astype(str).str.strip()).str.upper() == ap_info["nombre"].upper()]
+
+        nombre_arch = f"Informe_Aprendiz_{numero_ficha}_{_safe_filename(ap_info['nombre'])}_{timestamp}.pdf"
+        ruta_pdf = os.path.join(carpeta_f, nombre_arch)
+        _construir_pdf_aprendiz_completo(ruta_pdf, ap_info, df_ap, meta, ficha_meta, umbral_pct, estilos)
+        ok(f"Informe individual generado en {time.time() - _t0:.1f} s: {nombre_arch}")
+        return ruta_pdf
+
+    # ── 3. Solo rezagados (por nivelar frente al 70 %) ────────────────────────
+    if alcance == "rezagados":
+        titulo("Generando informe de aprendices rezagados (por nivelar)")
+        lista = [
+            a for a in aprendices
+            if a.get("estado") in ("EN FORMACION", "CONDICIONADO") and len(a.get("faltantes_grupo") or []) > 0
+        ]
+        if not lista:
+            err(f"No hay aprendices activos con resultados faltantes frente al {umbral_pct} % del grupo.")
+            return None
+
+        ok(f"{len(lista)} aprendiz(ces) por nivelar encontrado(s)")
+
+        if tipo == "independiente":
+            carpeta_out = os.path.join(carpeta_f, f"Rezagados_{numero_ficha}_{timestamp}")
+            os.makedirs(carpeta_out, exist_ok=True)
+            for idx, ap in enumerate(lista, 1):
+                info(f"[{idx}/{len(lista)}] {ap['nombre']} ({len(ap['faltantes_grupo'])} faltantes)")
+                ruta_p = os.path.join(carpeta_out, f"Rezagado_{_safe_filename(ap['nombre'])}_{ap['doc']}.pdf")
+                doc_pdf = SimpleDocTemplate(
+                    ruta_p, pagesize=letter,
+                    leftMargin=1.8 * cm, rightMargin=1.8 * cm,
+                    topMargin=1.8 * cm, bottomMargin=1.8 * cm,
+                    title=f"Nivelación - {ap['nombre']}",
+                )
+                story = []
+                _encabezado_pdf_gestion(
+                    story,
+                    "Informe de Nivelación Académica — Resultados Faltantes",
+                    ficha_meta,
+                    f"Aprendiz por nivelar frente al {umbral_pct} % del grupo activo",
+                    estilos,
+                )
+                story.append(Paragraph(f"{_esc_pdf(ap['nombre'].upper())}", estilos["subtitulo"]))
+                story.append(Paragraph(
+                    f"<b>Documento:</b> {_esc_pdf(ap['doc'])}  |  <b>Estado:</b> {_esc_pdf(ap['estado'])}  |  "
+                    f"<b>Avance:</b> {ap['aprobados']}/{ap['total_ra']} aprobados  |  "
+                    f"<b>Faltantes vs. grupo:</b> {len(ap['faltantes_grupo'])}",
+                    estilos["meta"],
+                ))
+                story.append(Spacer(1, 6))
+                filas = [
+                    [r["competencia"], r["ra"], f"{r.get('porcentaje_grupo', 0)} %", r.get("instructor_grupo", "—")]
+                    for r in ap["faltantes_grupo"]
+                ]
+                story.append(_tabla_items_gestion(
+                    filas,
+                    ["Competencia", "Resultado de Aprendizaje faltante", "Grupo", "Instructor ref."],
+                    [4.6 * cm, 7.6 * cm, 1.8 * cm, 4.0 * cm],
+                    _NARANJA_PDF,
+                ))
+                doc_pdf.build(story)
+            ok(f"Carpeta de rezagados generada ({len(lista)} PDFs) en {time.time() - _t0:.1f} s")
+            return carpeta_out
+
+        # Consolidado de rezagados
+        nombre_arch = f"Informe_Rezagados_{numero_ficha}_{timestamp}.pdf"
+        ruta_pdf = os.path.join(carpeta_f, nombre_arch)
+        doc_pdf = SimpleDocTemplate(
+            ruta_pdf, pagesize=letter,
+            leftMargin=1.8 * cm, rightMargin=1.8 * cm,
+            topMargin=1.8 * cm, bottomMargin=1.8 * cm,
+            title=f"Rezagados Ficha {numero_ficha}",
+        )
+        story = []
+        _encabezado_pdf_gestion(
+            story,
+            "Informe de Aprendices Rezagados (Por Nivelar)",
+            ficha_meta,
+            f"Solo aprendices activos con resultados pendientes que al menos el {umbral_pct} % del grupo ya cursó ({len(lista)} aprendiz(ces))",
+            estilos,
+        )
+        for idx, ap in enumerate(lista):
+            if idx > 0:
+                story.append(Spacer(1, 10))
+                story.append(HRFlowable(width="100%", thickness=0.6, color=_GRIS_LINEA, spaceAfter=6))
+            story.append(Paragraph(f"{idx + 1}. {_esc_pdf(ap['nombre'].upper())}", estilos["subtitulo"]))
+            story.append(Paragraph(
+                f"<b>Documento:</b> {_esc_pdf(ap['doc'])}  |  <b>Estado:</b> {_esc_pdf(ap['estado'])}  |  "
+                f"<b>Avance:</b> {ap['aprobados']}/{ap['total_ra']} aprobados  |  "
+                f"<b>Faltantes vs. grupo:</b> {len(ap['faltantes_grupo'])}",
+                estilos["meta"],
+            ))
+            story.append(Spacer(1, 4))
+            filas = [
+                [r["competencia"], r["ra"], f"{r.get('porcentaje_grupo', 0)} %", r.get("instructor_grupo", "—")]
+                for r in ap["faltantes_grupo"]
+            ]
+            story.append(_tabla_items_gestion(
+                filas,
+                ["Competencia", "Resultado de Aprendizaje faltante", "Grupo", "Instructor ref."],
+                [4.6 * cm, 7.6 * cm, 1.8 * cm, 4.0 * cm],
+                _NARANJA_PDF,
+            ))
+        doc_pdf.build(story)
+        ok(f"Informe de rezagados generado en {time.time() - _t0:.1f} s: {nombre_arch}")
+        return ruta_pdf
+
+    # ── 4. Solo adelantados (sobre la línea base del 70 %) ────────────────────
+    if alcance == "adelantados":
+        titulo("Generando informe de aprendices adelantados")
+        lista = [
+            a for a in aprendices
+            if a.get("estado") in ("EN FORMACION", "CONDICIONADO") and len(a.get("adelantados_grupo") or []) > 0
+        ]
+        if not lista:
+            err(f"No hay aprendices activos con resultados adelantados frente al {umbral_pct} % del grupo.")
+            return None
+
+        ok(f"{len(lista)} aprendiz(ces) adelantado(s) encontrado(s)")
+
+        if tipo == "independiente":
+            carpeta_out = os.path.join(carpeta_f, f"Adelantados_{numero_ficha}_{timestamp}")
+            os.makedirs(carpeta_out, exist_ok=True)
+            for idx, ap in enumerate(lista, 1):
+                info(f"[{idx}/{len(lista)}] {ap['nombre']} ({len(ap['adelantados_grupo'])} adelantados)")
+                ruta_p = os.path.join(carpeta_out, f"Adelantado_{_safe_filename(ap['nombre'])}_{ap['doc']}.pdf")
+                doc_pdf = SimpleDocTemplate(
+                    ruta_p, pagesize=letter,
+                    leftMargin=1.8 * cm, rightMargin=1.8 * cm,
+                    topMargin=1.8 * cm, bottomMargin=1.8 * cm,
+                    title=f"Adelantados - {ap['nombre']}",
+                )
+                story = []
+                _encabezado_pdf_gestion(
+                    story,
+                    "Informe de Resultados Adelantados / Homologados",
+                    ficha_meta,
+                    f"Resultados evaluados por encima de la línea base del {umbral_pct} % del grupo activo",
+                    estilos,
+                )
+                story.append(Paragraph(f"{_esc_pdf(ap['nombre'].upper())}", estilos["subtitulo"]))
+                story.append(Paragraph(
+                    f"<b>Documento:</b> {_esc_pdf(ap['doc'])}  |  <b>Estado:</b> {_esc_pdf(ap['estado'])}  |  "
+                    f"<b>Avance:</b> {ap['aprobados']}/{ap['total_ra']} aprobados  |  "
+                    f"<b>Adelantados:</b> {len(ap['adelantados_grupo'])}",
+                    estilos["meta"],
+                ))
+                story.append(Spacer(1, 6))
+                filas = [
+                    [r["competencia"], r["ra"], r.get("juicio", "—"), r.get("fecha", "—"), r.get("instructor", "—")]
+                    for r in ap["adelantados_grupo"]
+                ]
+                story.append(_tabla_items_gestion(
+                    filas,
+                    ["Competencia", "Resultado de Aprendizaje adelantado", "Juicio", "Fecha", "Instructor"],
+                    [4.2 * cm, 6.8 * cm, 2.0 * cm, 2.0 * cm, 3.0 * cm],
+                    _SENA_AZUL,
+                ))
+                doc_pdf.build(story)
+            ok(f"Carpeta de adelantados generada ({len(lista)} PDFs) en {time.time() - _t0:.1f} s")
+            return carpeta_out
+
+        # Consolidado de adelantados
+        nombre_arch = f"Informe_Adelantados_{numero_ficha}_{timestamp}.pdf"
+        ruta_pdf = os.path.join(carpeta_f, nombre_arch)
+        doc_pdf = SimpleDocTemplate(
+            ruta_pdf, pagesize=letter,
+            leftMargin=1.8 * cm, rightMargin=1.8 * cm,
+            topMargin=1.8 * cm, bottomMargin=1.8 * cm,
+            title=f"Adelantados Ficha {numero_ficha}",
+        )
+        story = []
+        _encabezado_pdf_gestion(
+            story,
+            "Informe de Aprendices Adelantados",
+            ficha_meta,
+            f"Solo aprendices activos con resultados evaluados por encima del {umbral_pct} % del grupo ({len(lista)} aprendiz(ces))",
+            estilos,
+        )
+        for idx, ap in enumerate(lista):
+            if idx > 0:
+                story.append(Spacer(1, 10))
+                story.append(HRFlowable(width="100%", thickness=0.6, color=_GRIS_LINEA, spaceAfter=6))
+            story.append(Paragraph(f"{idx + 1}. {_esc_pdf(ap['nombre'].upper())}", estilos["subtitulo"]))
+            story.append(Paragraph(
+                f"<b>Documento:</b> {_esc_pdf(ap['doc'])}  |  <b>Estado:</b> {_esc_pdf(ap['estado'])}  |  "
+                f"<b>Avance:</b> {ap['aprobados']}/{ap['total_ra']} aprobados  |  "
+                f"<b>Adelantados:</b> {len(ap['adelantados_grupo'])}",
+                estilos["meta"],
+            ))
+            story.append(Spacer(1, 4))
+            filas = [
+                [r["competencia"], r["ra"], r.get("juicio", "—"), r.get("fecha", "—"), r.get("instructor", "—")]
+                for r in ap["adelantados_grupo"]
+            ]
+            story.append(_tabla_items_gestion(
+                filas,
+                ["Competencia", "Resultado de Aprendizaje adelantado", "Juicio", "Fecha", "Instructor"],
+                [4.2 * cm, 6.8 * cm, 2.0 * cm, 2.0 * cm, 3.0 * cm],
+                _SENA_AZUL,
+            ))
+        doc_pdf.build(story)
+        ok(f"Informe de adelantados generado en {time.time() - _t0:.1f} s: {nombre_arch}")
+        return ruta_pdf
+
+    # ── 5. Solo resultados No Aprobados ───────────────────────────────────────
+    if alcance == "no_aprobados":
+        titulo("Generando informe de resultados No Aprobados")
+        items = list(datos.get("no_aprobados_global") or [])
+        if solo_activos:
+            items = [x for x in items if x.get("estado") in ("EN FORMACION", "CONDICIONADO")]
+
+        if not items:
+            err("No se registran resultados No Aprobados con los filtros seleccionados.")
+            return None
+
+        ok(f"{len(items)} resultado(s) No Aprobado(s) encontrado(s)")
+
+        # Agrupar por aprendiz (doc, nombre, estado)
+        por_ap = {}
+        for it in items:
+            clave = (it.get("doc", "—"), it.get("nombre", ""), it.get("estado", ""))
+            por_ap.setdefault(clave, []).append(it)
+
+        if tipo == "independiente":
+            carpeta_out = os.path.join(carpeta_f, f"No_Aprobados_{numero_ficha}_{timestamp}")
+            os.makedirs(carpeta_out, exist_ok=True)
+            for idx, ((doc_a, nom_a, est_a), regs) in enumerate(por_ap.items(), 1):
+                info(f"[{idx}/{len(por_ap)}] {nom_a} ({len(regs)} No aprobados)")
+                ruta_p = os.path.join(carpeta_out, f"NoAprobado_{_safe_filename(nom_a)}_{doc_a}.pdf")
+                doc_pdf = SimpleDocTemplate(
+                    ruta_p, pagesize=letter,
+                    leftMargin=1.8 * cm, rightMargin=1.8 * cm,
+                    topMargin=1.8 * cm, bottomMargin=1.8 * cm,
+                    title=f"No Aprobados - {nom_a}",
+                )
+                story = []
+                _encabezado_pdf_gestion(
+                    story,
+                    "Informe de Resultados No Aprobados — Plan de Mejoramiento",
+                    ficha_meta,
+                    f"Aprendiz: {nom_a} (Doc. {doc_a})",
+                    estilos,
+                )
+                story.append(Paragraph(f"{_esc_pdf(nom_a.upper())}", estilos["subtitulo"]))
+                story.append(Paragraph(
+                    f"<b>Documento:</b> {_esc_pdf(doc_a)}  |  <b>Estado:</b> {_esc_pdf(est_a)}  |  "
+                    f"<b>Total No Aprobados:</b> {len(regs)}",
+                    estilos["meta"],
+                ))
+                story.append(Spacer(1, 6))
+                filas = [
+                    [r["competencia"], r["ra"], r.get("fecha", "—"), r.get("instructor", "—")]
+                    for r in regs
+                ]
+                story.append(_tabla_items_gestion(
+                    filas,
+                    ["Competencia", "Resultado de Aprendizaje No Aprobado", "Fecha", "Instructor"],
+                    [4.6 * cm, 7.6 * cm, 2.2 * cm, 3.6 * cm],
+                    _ROJO_PDF,
+                ))
+                doc_pdf.build(story)
+            ok(f"Carpeta de No Aprobados generada ({len(por_ap)} PDFs) en {time.time() - _t0:.1f} s")
+            return carpeta_out
+
+        # Consolidado de No Aprobados
+        nombre_arch = f"Informe_No_Aprobados_{numero_ficha}_{timestamp}.pdf"
+        ruta_pdf = os.path.join(carpeta_f, nombre_arch)
+        doc_pdf = SimpleDocTemplate(
+            ruta_pdf, pagesize=letter,
+            leftMargin=1.8 * cm, rightMargin=1.8 * cm,
+            topMargin=1.8 * cm, bottomMargin=1.8 * cm,
+            title=f"No Aprobados Ficha {numero_ficha}",
+        )
+        story = []
+        filtro_txt = "Solo aprendices activos" if solo_activos else "Todos los estados de matrícula"
+        _encabezado_pdf_gestion(
+            story,
+            "Informe de Resultados No Aprobados",
+            ficha_meta,
+            f"Comité de evaluación / Plan de mejoramiento · {filtro_txt} ({len(items)} resultado(s) en {len(por_ap)} aprendiz(ces))",
+            estilos,
+        )
+        for idx, ((doc_a, nom_a, est_a), regs) in enumerate(por_ap.items()):
+            if idx > 0:
+                story.append(Spacer(1, 10))
+                story.append(HRFlowable(width="100%", thickness=0.6, color=_GRIS_LINEA, spaceAfter=6))
+            story.append(Paragraph(f"{idx + 1}. {_esc_pdf(nom_a.upper())}", estilos["subtitulo"]))
+            story.append(Paragraph(
+                f"<b>Documento:</b> {_esc_pdf(doc_a)}  |  <b>Estado:</b> {_esc_pdf(est_a)}  |  "
+                f"<b>Resultados No Aprobados:</b> {len(regs)}",
+                estilos["meta"],
+            ))
+            story.append(Spacer(1, 4))
+            filas = [
+                [r["competencia"], r["ra"], r.get("fecha", "—"), r.get("instructor", "—")]
+                for r in regs
+            ]
+            story.append(_tabla_items_gestion(
+                filas,
+                ["Competencia", "Resultado de Aprendizaje No Aprobado", "Fecha", "Instructor"],
+                [4.6 * cm, 7.6 * cm, 2.2 * cm, 3.6 * cm],
+                _ROJO_PDF,
+            ))
+        doc_pdf.build(story)
+        ok(f"Informe de No Aprobados generado en {time.time() - _t0:.1f} s: {nombre_arch}")
+        return ruta_pdf
+
+    err(f"Alcance de informe no reconocido: {alcance}")
+    return None
 
 
 # ── Helpers de análisis ───────────────────────────────────────────

@@ -1141,12 +1141,118 @@ select:focus {
   width: 100%;
 }
 
-/* ── Paso 3: Informe ───────────────────────────────────────────── */
-.informe-grid {
+/* ── Paso 3: Informe unificado por alcance ─────────────────────── */
+.scope-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.scope-card {
+  width: 100%;
+  padding: 13px;
+  border-radius: 10px;
+  border: 1.5px solid var(--borde);
+  background: #FFFFFF;
+  color: var(--texto);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+
+.scope-card:hover {
+  border-color: var(--primario);
+}
+
+.scope-card.active {
+  border-color: var(--primario);
+  background: #F1FAF4;
+  box-shadow: 0 0 0 3px rgba(0, 117, 58, 0.10);
+}
+
+.scope-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.scope-ic {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--superficie);
+  border: 1px solid var(--borde-suave);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--texto);
+  flex-shrink: 0;
+}
+
+.scope-card.active .scope-ic {
+  background: #FFFFFF;
+  border-color: #B9DEC7;
+}
+
+.scope-card-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.scope-card-desc {
+  font-size: 0.77rem;
+  color: var(--texto-suave);
+  line-height: 1.38;
+}
+
+.select-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--borde);
+  background: #FFFFFF;
+  color: var(--texto);
+  font-family: inherit;
+  font-size: 0.88rem;
+}
+
+.select-input:focus {
+  outline: none;
+  border-color: var(--primario);
+  box-shadow: 0 0 0 3px rgba(0, 117, 58, 0.12);
+}
+
+.informe-options {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--superficie);
+  border: 1px solid var(--borde-suave);
+}
+
+.informe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.informe-actions .btn-primary {
+  flex: 1 1 240px;
+}
+
+.informe-actions .btn-secondary {
+  flex: 0 1 auto;
 }
 
 .radio-row {

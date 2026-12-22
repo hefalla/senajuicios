@@ -214,6 +214,7 @@ def _run_descargar(task_id: str, usuario: str, contrasena: str, numero_ficha: st
 def _run_consultar(
     task_id: str, numero_ficha: str, nombre: str, apellido: str,
     tipo: str, solo_activos: bool,
+    alcance: str = "grupo", doc_aprendiz: str = "",
 ):
     task = _get_task(task_id)
     with _log_context(task):
@@ -224,20 +225,52 @@ def _run_consultar(
                 _paso(task, 0, "error")
                 _fin(task, False,
                      f"No hay reporte descargado para la ficha {numero_ficha}. "
-                     "Descárgalo primero desde la pestaña 'Descargar'.")
+                     "Descárgalo primero desde el Paso 1.")
                 return
             _paso(task, 0, "listo")
 
             _paso(task, 1, "en_curso")
-            # el filtrado ocurre dentro de analizar_*
             _paso(task, 1, "listo")
 
             _paso(task, 2, "en_curso")
+            alcance_norm = (alcance or "grupo").strip().lower()
+
+            # Flujo moderno por alcance (grupo, aprendiz por doc, rezagados, adelantados, no_aprobados)
+            if alcance_norm in ("rezagados", "adelantados", "no_aprobados") or (
+                alcance_norm == "aprendiz" and doc_aprendiz
+            ):
+                resultado = bk.generar_informe_gestion(
+                    numero_ficha,
+                    alcance=alcance_norm,
+                    tipo=tipo,
+                    solo_activos=solo_activos,
+                    doc_aprendiz=doc_aprendiz,
+                )
+                if not resultado:
+                    _paso(task, 2, "error")
+                    _fin(task, False, "No se encontraron registros para el alcance seleccionado.")
+                    return
+
+                task["archivo"] = resultado
+                _paso(task, 2, "listo")
+                if os.path.isdir(resultado):
+                    _put(task, "archivo", nombre=os.path.basename(resultado) + ".zip", es_zip=True)
+                    _fin(task, True, "Informes independientes generados.")
+                else:
+                    _put(task, "archivo", nombre=os.path.basename(resultado))
+                    _fin(task, True, f"Informe generado: {os.path.basename(resultado)}")
+                return
+
+            # Flujo clásico (grupo completo o búsqueda heredada por nombre/apellido)
             if tipo == "independiente":
                 carpeta = bk.analizar_juicios_independientes(
                     ruta_excel, nombre, apellido, numero_ficha,
                     solo_activos=solo_activos,
                 )
+                if not carpeta:
+                    _paso(task, 2, "error")
+                    _fin(task, False, "No se generaron informes. Revisa el registro.")
+                    return
                 task["archivo"] = carpeta
                 _paso(task, 2, "listo")
                 _put(task, "archivo", nombre=os.path.basename(carpeta) + ".zip", es_zip=True)
@@ -253,7 +286,7 @@ def _run_consultar(
                     _fin(task, True, f"Informe generado: {os.path.basename(ruta_doc)}")
                 else:
                     _paso(task, 2, "error")
-                    _fin(task, False, "No se generó el informe. Revisa el log.")
+                    _fin(task, False, "No se generó el informe. Revisa el registro.")
 
         except Exception as ex:
             _paso(task, -1, "error")
@@ -401,20 +434,26 @@ def api_descargar():
 @app.route("/api/consultar", methods=["POST"])
 def api_consultar():
     data         = request.get_json(force=True)
-    numero_ficha = data.get("numero_ficha", "").strip()
+    numero_ficha = _sanitizar_ficha(data.get("numero_ficha", ""))
     nombre       = data.get("nombre", "").strip()
     apellido     = data.get("apellido", "").strip()
     tipo         = data.get("tipo", "consolidado")
     solo_activos = bool(data.get("solo_activos", False))
+    alcance      = (data.get("alcance") or "grupo").strip().lower()
+    doc_aprendiz = (data.get("doc_aprendiz") or "").strip()
 
     if not numero_ficha:
         return jsonify(error="Número de ficha requerido"), 400
+    if alcance not in ("grupo", "aprendiz", "rezagados", "adelantados", "no_aprobados"):
+        return jsonify(error="Alcance de informe no válido"), 400
+    if alcance == "aprendiz" and not doc_aprendiz and not (nombre or apellido):
+        return jsonify(error="Seleccione un aprendiz para generar el informe individual"), 400
 
     task_id = str(uuid.uuid4())
     _new_task(task_id)
     t = threading.Thread(
         target=_run_consultar,
-        args=(task_id, numero_ficha, nombre, apellido, tipo, solo_activos),
+        args=(task_id, numero_ficha, nombre, apellido, tipo, solo_activos, alcance, doc_aprendiz),
         daemon=True,
     )
     t.start()

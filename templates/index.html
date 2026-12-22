@@ -327,87 +327,136 @@
     </section>
 
     <!-- ===========================================================
-         PASO 3: GENERAR INFORME PDF Y LISTADOS DE COPIADO
+         PASO 3: GENERAR INFORME DE GESTIÓN (PDF + COPIADO UNIFICADO)
          =========================================================== -->
     <section id="view-informe" class="step-section hidden">
-      <div class="informe-grid">
 
-        <!-- Generación oficial de PDF (Consolidado o Independientes en ZIP) -->
-        <div class="card card-soft">
+      <!-- Estado vacío si aún no se ha cargado una ficha -->
+      <div id="informe-empty" class="card empty-card">
+        <svg class="ic-xl muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        <h3>Ninguna ficha analizada todavía</h3>
+        <p class="muted">Selecciona o descarga una ficha en el Paso 1 para generar informes en PDF del grupo, por aprendiz, rezagados, adelantados o resultados No Aprobados.</p>
+        <button type="button" class="btn btn-primary" onclick="setStep('descargar')">Ir al Paso 1</button>
+      </div>
+
+      <!-- Panel unificado vinculado a la ficha analizada actualmente -->
+      <div id="informe-content" class="stack-md hidden">
+
+        <!-- Banner de ficha activa -->
+        <div class="ficha-banner">
+          <div class="ficha-banner-row">
+            <div class="ficha-banner-info">
+              <div class="ficha-banner-title" id="inf-ficha-title">Ficha —</div>
+              <div class="ficha-banner-meta" id="inf-ficha-meta">—</div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="setStep('descargar')">Cambiar ficha</button>
+          </div>
+        </div>
+
+        <!-- Selector de alcance y generación -->
+        <div class="card card-soft stack-md">
           <div class="card-head">
-            <h2>3. Generar informe en PDF</h2>
-            <p class="muted">Genera el documento formal a partir del reporte guardado en el servidor para la ficha indicada.</p>
+            <h2>3. Generar informe de gestión</h2>
+            <p class="muted">Elige qué información de la ficha analizada deseas incluir en el informe PDF o copiar como listado para actas y seguimiento.</p>
           </div>
 
-          <div class="form-stack">
-            <div class="field">
-              <label for="c_ficha">Número de ficha</label>
-              <input type="text" id="c_ficha" placeholder="Ej: 3292136" class="font-mono">
-            </div>
+          <div class="field">
+            <label>Alcance del informe</label>
+            <div class="scope-grid" id="inf-scope-grid" role="radiogroup" aria-label="Alcance del informe">
 
-            <div class="field-grid-2">
-              <div class="field">
-                <label for="c_nombre">Nombres del aprendiz (opcional)</label>
-                <input type="text" id="c_nombre" placeholder="Dejar vacío para toda la ficha">
-              </div>
-              <div class="field">
-                <label for="c_apellido">Apellidos del aprendiz (opcional)</label>
-                <input type="text" id="c_apellido" placeholder="Dejar vacío para toda la ficha">
-              </div>
-            </div>
+              <button type="button" class="scope-card active" data-alcance="grupo" onclick="setInformeAlcance('grupo')">
+                <div class="scope-card-top">
+                  <span class="scope-ic">
+                    <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                  </span>
+                  <span class="pill pill-muted" id="inf-cnt-grupo">—</span>
+                </div>
+                <div class="scope-card-title">Grupo completo</div>
+                <div class="scope-card-desc">Informe formal de todos los aprendices de la ficha y sus resultados pendientes.</div>
+              </button>
 
-            <div class="field">
-              <label>Tipo de informe</label>
+              <button type="button" class="scope-card" data-alcance="aprendiz" onclick="setInformeAlcance('aprendiz')">
+                <div class="scope-card-top">
+                  <span class="scope-ic">
+                    <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                  </span>
+                  <span class="pill pill-muted">Individual</span>
+                </div>
+                <div class="scope-card-title">Por aprendiz</div>
+                <div class="scope-card-desc">Detalle individual con resumen, comparación frente al 70 % y resultados pendientes.</div>
+              </button>
+
+              <button type="button" class="scope-card" data-alcance="rezagados" onclick="setInformeAlcance('rezagados')">
+                <div class="scope-card-top">
+                  <span class="scope-ic text-warn">
+                    <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                  </span>
+                  <span class="pill pill-warn" id="inf-cnt-rezagados">0</span>
+                </div>
+                <div class="scope-card-title">Solo rezagados</div>
+                <div class="scope-card-desc">Solo aprendices activos con resultados pendientes que el 70 % del grupo ya cursó.</div>
+              </button>
+
+              <button type="button" class="scope-card" data-alcance="adelantados" onclick="setInformeAlcance('adelantados')">
+                <div class="scope-card-top">
+                  <span class="scope-ic text-info">
+                    <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+                  </span>
+                  <span class="pill pill-info" id="inf-cnt-adelantados">0</span>
+                </div>
+                <div class="scope-card-title">Solo adelantados</div>
+                <div class="scope-card-desc">Solo aprendices activos con resultados evaluados por encima del 70 % del grupo.</div>
+              </button>
+
+              <button type="button" class="scope-card" data-alcance="no_aprobados" onclick="setInformeAlcance('no_aprobados')">
+                <div class="scope-card-top">
+                  <span class="scope-ic text-err">
+                    <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                  </span>
+                  <span class="pill pill-err" id="inf-cnt-noaprob">0</span>
+                </div>
+                <div class="scope-card-title">Solo No Aprobados</div>
+                <div class="scope-card-desc">Listado formal de juicios No Aprobados para comité o plan de mejoramiento.</div>
+              </button>
+
+            </div>
+          </div>
+
+          <!-- Selector de aprendiz (visible únicamente cuando el alcance es 'aprendiz') -->
+          <div id="inf-aprendiz-wrap" class="field hidden">
+            <label for="inf-select-aprendiz">Seleccionar aprendiz de la ficha</label>
+            <select id="inf-select-aprendiz" class="select-input"></select>
+          </div>
+
+          <!-- Opciones de formato y filtro -->
+          <div class="informe-options">
+            <div class="field" id="inf-tipo-wrap">
+              <label>Formato de salida</label>
               <div class="radio-row">
                 <label class="choice-item"><input type="radio" name="c_tipo" value="consolidado" checked> Consolidado (un solo PDF)</label>
                 <label class="choice-item"><input type="radio" name="c_tipo" value="independiente"> Independiente (ZIP con un PDF por aprendiz)</label>
               </div>
             </div>
 
-            <label class="choice-item">
-              <input type="checkbox" id="c_activos" checked>
-              <span>Solo aprendices activos (En formación / Condicionado)</span>
-            </label>
+            <div id="inf-activos-wrap">
+              <label class="choice-item">
+                <input type="checkbox" id="c_activos" checked onchange="actualizarContadoresInforme()">
+                <span>Solo aprendices activos (En formación / Condicionado)</span>
+              </label>
+            </div>
+          </div>
 
-            <button type="button" class="btn btn-primary btn-full" id="btn_consultar" onclick="iniciarConsultar()">
+          <!-- Acciones: Generar PDF + Copiar listado en texto -->
+          <div class="informe-actions">
+            <button type="button" class="btn btn-primary" id="btn_consultar" onclick="iniciarConsultar()">
               <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 18 15 15"/></svg>
-              <span>Generar informe PDF</span>
+              <span id="btn_consultar_lbl">Generar informe PDF</span>
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn_copiar_alcance" onclick="copiarListadoAlcance()">
+              <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>Copiar listado en texto</span>
             </button>
           </div>
-        </div>
-
-        <!-- Listados rápidos para portapapeles (si hay ficha analizada) -->
-        <div class="card stack-sm">
-          <div class="card-head">
-            <h3 class="card-title">Listados rápidos para gestión</h3>
-            <p class="muted" id="inf-quick-sub">Carga una ficha en el Paso 2 para habilitar el copiado rápido de listados en formato institucional.</p>
-          </div>
-
-          <button type="button" class="action-card" id="btn-copy-nivelar" onclick="copyActaNivelacion()">
-            <div class="action-card-left">
-              <span class="action-ic-box">
-                <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-              </span>
-              <div>
-                <div class="action-card-title">Copiar aprendices por nivelar</div>
-                <div class="action-card-sub">Nombre, documento y resultados pendientes frente al 70 % del grupo.</div>
-              </div>
-            </div>
-            <span class="action-card-cta">Copiar</span>
-          </button>
-
-          <button type="button" class="action-card" id="btn-copy-noaprob" onclick="copyAllNoAprob()">
-            <div class="action-card-left">
-              <span class="action-ic-box text-err">
-                <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-              </span>
-              <div>
-                <div class="action-card-title">Copiar resultados No Aprobados</div>
-                <div class="action-card-sub">Formato listo para comité de evaluación o plan de mejoramiento.</div>
-              </div>
-            </div>
-            <span class="action-card-cta">Copiar</span>
-          </button>
         </div>
 
       </div>
